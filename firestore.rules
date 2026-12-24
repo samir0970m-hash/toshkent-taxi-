@@ -1,0 +1,107 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'userId',
+          'googleEmail',
+          'playerName',
+          'characterType',
+          'createdAt',
+          'lastLogin',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId',
+          'googleEmail',
+          'playerName',
+          'characterType',
+          'photoURL',
+          'createdAt',
+          'lastLogin',
+          'updatedAt'
+        ])
+        && data.userId is string
+        && data.userId == userId
+        && data.userId == request.auth.uid
+        && isValidId(data.userId)
+        && data.googleEmail is string
+        && data.googleEmail.size() >= 3
+        && data.googleEmail.size() <= 254
+        && data.playerName is string
+        && data.playerName.size() >= 3
+        && data.playerName.size() <= 16
+        && data.characterType is string
+        && data.characterType in ['male', 'female']
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 512))
+        && data.createdAt is timestamp
+        && data.lastLogin is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Strict owner-only player profile documents (isolates googleEmail PII)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().googleEmail == request.auth.token.email
+        && incoming().createdAt == request.time
+        && incoming().lastLogin == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().userId == existing().userId
+        && incoming().googleEmail == existing().googleEmail
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Update player display name and/or chosen 3D character
+          incoming().diff(existing()).affectedKeys().hasOnly(['playerName', 'characterType', 'updatedAt'])
+          // Action 2: Record latest Google login timestamp
+          || (
+            incoming().diff(existing()).affectedKeys().hasOnly(['lastLogin', 'updatedAt'])
+            && incoming().lastLogin == request.time
+          )
+        );
+
+      allow delete: if false;
+    }
+  }
+}

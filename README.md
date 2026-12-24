@@ -1,11 +1,33 @@
-<div align="center">
+# Toshkent Taxi 3D
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+Toshkent va Farg‘ona bo‘ylab 3D ochiq dunyo taksi simulyatori (React 19, Vite, Tailwind CSS, Three.js, Express va Google Gemini API).
 
-  <h1>Built with AI Studio</h2>
+## Ishga tushirish (Lokal)
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+1. Kerakli paketlarni o‘rnating:
+   ```bash
+   npm install
+   ```
+2. `.env.example` faylidan `.env` nusxa yarating va `GEMINI_API_KEY` qiymatini kiriting (AI NPC ovozli suhbat va TTS ishlashi uchun):
+   ```bash
+   cp .env.example .env
+   ```
+3. Dasturni ishga tushiring:
+   ```bash
+   npm run dev
+   ```
+   Brauzerda `http://localhost:3000` manzilini oching.
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+## Tayyor `index.html` yig‘ish (Production Build)
 
-</div>
+```bash
+npm run build
+npm start
+```
+
+Yig‘ilgan fayllar `dist/` papkasida (`dist/index.html`) hosil bo‘ladi.
+
+## Eslatma
+
+- O‘yin **yakka o‘yinchi (single-player)** rejimida ishlaydi.
+- AI NPC suhbatlari va ovoz yaratish server tomonidagi `/api/npc-chat` va `/api/tts` orqali ishlaydi, shuning uchun `GEMINI_API_KEY` hech qachon frontend kodiga yozilmaydi.

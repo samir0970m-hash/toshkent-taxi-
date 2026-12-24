@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="108" fill="#0f172a"/>
+  <rect x="38" y="38" width="436" height="436" rx="84" fill="none" stroke="#facc15" stroke-width="10" opacity="0.35"/>
+  <!-- Stylized Taxi Checker Roof Light -->
+  <rect x="196" y="106" width="120" height="44" rx="12" fill="#facc15"/>
+  <rect x="212" y="120" width="22" height="16" rx="3" fill="#0f172a"/>
+  <rect x="245" y="120" width="22" height="16" rx="3" fill="#0f172a"/>
+  <rect x="278" y="120" width="22" height="16" rx="3" fill="#0f172a"/>
+  <!-- Car Silhouette -->
+  <path d="M128 242 L168 164 H344 L384 242 H418 C432 242 442 252 442 266 V340 C442 354 432 364 418 364 H94 C80 364 70 354 70 340 V266 C70 252 80 242 94 242 Z" fill="#facc15"/>
+  <!-- Windshield -->
+  <path d="M158 242 L188 184 H324 L354 242 Z" fill="#0ea5e9" opacity="0.88"/>
+  <!-- Checker stripe -->
+  <rect x="92" y="294" width="328" height="20" rx="4" fill="#0f172a"/>
+  <rect x="108" y="298" width="24" height="12" fill="#facc15"/>
+  <rect x="156" y="298" width="24" height="12" fill="#facc15"/>
+  <rect x="204" y="298" width="24" height="12" fill="#facc15"/>
+  <rect x="252" y="298" width="24" height="12" fill="#facc15"/>
+  <rect x="300" y="298" width="24" height="12" fill="#facc15"/>
+  <rect x="348" y="298" width="24" height="12" fill="#facc15"/>
+  <!-- Headlights -->
+  <circle cx="116" cy="272" r="14" fill="#fef08a"/>
+  <circle cx="396" cy="272" r="14" fill="#fef08a"/>
+  <!-- Wheels -->
+  <circle cx="152" cy="366" r="42" fill="#1e293b" stroke="#facc15" stroke-width="6"/>
+  <circle cx="152" cy="366" r="18" fill="#e2e8f0"/>
+  <circle cx="360" cy="366" r="42" fill="#1e293b" stroke="#facc15" stroke-width="6"/>
+  <circle cx="360" cy="366" r="18" fill="#e2e8f0"/>
+</svg>
