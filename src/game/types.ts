@@ -27,7 +27,8 @@ export type ActiveModal =
   | 'family'
   | 'school'
   | 'profile'
-  | 'yandex';
+  | 'yandex'
+  | 'smartphone';
 export type TimeOfDay = 'sunrise' | 'day' | 'sunset' | 'night';
 export type SeasonId = 'spring' | 'summer' | 'autumn' | 'winter';
 export type WeatherMode = 'clear' | 'rain' | 'snow';
@@ -189,6 +190,9 @@ export interface FarmPlotState {
   crop: CropType;
   progress: number; // 0..1 growth toward next stage
   watered: boolean;
+  waterCount?: number; // 0..3 required waterings before harvest
+  waterCooldown?: number; // seconds until next watering allowed
+  moisture?: number; // 0..100 soil moisture (<30 shows wilting warning)
 }
 
 export type AchievementId =
@@ -277,7 +281,7 @@ export interface AuctionLot {
   accent: string;
 }
 
-export type FastTravelCityId = 'toshkent' | 'samarqand' | 'buxoro' | 'fargona' | 'xiva';
+export type FastTravelCityId = 'toshkent' | 'samarqand' | 'buxoro' | 'fargona' | 'xiva' | 'amerika';
 export type VisualFilterId = 'natural' | 'cinema' | 'neon';
 
 export type InstrumentId = 'dutor' | 'doira' | 'piano' | 'guitar';
@@ -607,7 +611,14 @@ export interface HudSnapshot {
       | 'school'
       | 'salon'
       | 'interior_bookshelf'
-      | 'interior_exit';
+      | 'interior_exit'
+      | 'car_wash'
+      | 'hospital'
+      | 'gym'
+      | 'football_kick'
+      | 'ambulance'
+      | 'ypx_officer'
+      | 'prison_gate';
     label: string;
     sublabel: string;
     id: string;
@@ -664,6 +675,26 @@ export interface HudSnapshot {
   weddingBurstId: number;
   bookGlowId: number;
   diplomaBurstId: number;
+  carDirt: number; // 0..100
+  carWashPhase: string;
+  carWashProgress: number; // 0..1
+  footballScoreBlue: number;
+  footballScoreRed: number;
+  playerDisplayId: string;
+  playerX: number;
+  playerZ: number;
+  playerHeading: number;
+  speedLimitKmh: number;
+  ambulanceActive: boolean;
+  ambulanceTargetLabel: string;
+  shareLocationWithFriends: boolean;
+  jailStage: 'none' | 'wanted' | 'arresting' | 'transporting' | 'escorting' | 'jailed' | 'released';
+  jailSeverity: 'minor' | 'serious';
+  jailCrimeLabel: string;
+  jailRemainingSec: number;
+  jailMealCooldownSec: number;
+  jailMealsClaimed: number;
+  jailEscapeAlert: boolean;
 }
 
 export type BusStopId = 'home' | 'work' | 'market' | 'school' | 'salon' | 'samarkand';

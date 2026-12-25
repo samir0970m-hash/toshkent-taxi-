@@ -23,6 +23,7 @@ import type { ProceduralTextureSet } from './textures';
 import type { BuildingCollider, HouseId, WeatherMode } from './types';
 import { groundHeightAt, isOnRoad, isOverCanal } from './worldLayout';
 import { buildLuxuryVilla, buildNeighborhoodVilla } from './architecture';
+import { RESERVED_FACILITY_BOXES } from './cityFacilitiesRules';
 import { AI_NPCS } from './npcs';
 import { buildUzbekTree, UZBEK_TREE_SPECIES } from './trees';
 
@@ -1390,6 +1391,9 @@ export function buildTashkentWorld(textures: ProceduralTextureSet): TashkentWorl
     if (Math.hypot(x, z) < 42) return true;
     for (const c of colliders) {
       if (x + r > c.minX && x - r < c.maxX && z + r > c.minZ && z - r < c.maxZ) return true;
+    }
+    for (const fb of RESERVED_FACILITY_BOXES) {
+      if (Math.abs(x - fb.x) < fb.halfW + r * 0.5 && Math.abs(z - fb.z) < fb.halfD + r * 0.5) return true;
     }
     return false;
   };

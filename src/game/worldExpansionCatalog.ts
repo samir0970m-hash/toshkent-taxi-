@@ -14,9 +14,9 @@ import type {
 
 export const EXPANDED_WORLD_BOUNDS = {
   minX: -1920,
-  maxX: 2220,
+  maxX: 2350,
   minZ: -1500,
-  maxZ: 1420,
+  maxZ: 1520,
 };
 
 export const FAST_TRAVEL_DESTINATIONS: Array<{
@@ -72,6 +72,15 @@ export const FAST_TRAVEL_DESTINATIONS: Array<{
     z: 980,
     heading: Math.PI,
     accent: '#14b8a6',
+  },
+  {
+    id: 'amerika',
+    name: 'Amerika · Nyu-York',
+    subtitle: 'Osmono‘par binolar, Broodway neon va kottejlar',
+    x: 1800,
+    z: 1080,
+    heading: Math.PI,
+    accent: '#6366f1',
   },
 ];
 

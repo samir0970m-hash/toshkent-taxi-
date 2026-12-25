@@ -946,6 +946,197 @@ export class TaxiAudioSystem {
     });
   }
 
+  public playCarWashSpray(): void {
+    if (this.muted || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    const len = Math.floor(this.ctx.sampleRate * 0.45);
+    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      data[i] = (Math.random() * 2 - 1) * 0.25;
+    }
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1600, now);
+    bp.frequency.exponentialRampToValueAtTime(2800, now + 0.4);
+    bp.Q.value = 0.85;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.075, now + 0.08);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.44);
+    src.connect(bp);
+    bp.connect(g);
+    this.connectSfx(g, true);
+    src.start(now);
+    src.stop(now + 0.45);
+  }
+
+  public playFootballKick(): void {
+    if (this.muted || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(165, now);
+    osc.frequency.exponentialRampToValueAtTime(48, now + 0.14);
+    g.gain.setValueAtTime(0.24, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+    osc.connect(g);
+    this.connectSfx(g, false);
+    osc.start(now);
+    osc.stop(now + 0.17);
+  }
+
+  public playGoalCheer(): void {
+    if (this.muted || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((freq, idx) => {
+      const osc = this.ctx!.createOscillator();
+      const g = this.ctx!.createGain();
+      osc.type = 'triangle';
+      osc.frequency.value = freq;
+      const t = now + idx * 0.06;
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(0.09, t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.55);
+      osc.connect(g);
+      this.connectSfx(g, true);
+      osc.start(t);
+      osc.stop(t + 0.58);
+    });
+  }
+
+  public playAmbulanceChime(): void {
+    if (this.muted || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    [660, 494].forEach((freq, i) => {
+      const osc = this.ctx!.createOscillator();
+      const g = this.ctx!.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      const t = now + i * 0.24;
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(0.065, t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+      osc.connect(g);
+      this.connectSfx(g, false);
+      osc.start(t);
+      osc.stop(t + 0.24);
+    });
+  }
+
+  public playAirplanePass(volume = 0.04): void {
+    if (this.muted || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const lp = this.ctx.createBiquadFilter();
+    const g = this.ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(78, now);
+    osc.frequency.exponentialRampToValueAtTime(52, now + 0.9);
+    lp.type = 'lowpass';
+    lp.frequency.value = 260;
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(Math.min(0.06, Math.max(0.005, volume)), now + 0.28);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.9);
+    osc.connect(lp);
+    lp.connect(g);
+    this.connectSfx(g, false);
+    osc.start(now);
+    osc.stop(now + 0.92);
+  }
+
+  public playHandcuffClick(): void {
+    if (this.muted || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    // Crisp metallic double-click ("shiq-shiq")
+    [0, 0.14].forEach((offset) => {
+      const t = now + offset;
+      const osc = this.ctx!.createOscillator();
+      const bp = this.ctx!.createBiquadFilter();
+      const g = this.ctx!.createGain();
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(2400, t);
+      osc.frequency.exponentialRampToValueAtTime(980, t + 0.045);
+      bp.type = 'bandpass';
+      bp.frequency.value = 1850;
+      bp.Q.value = 4.2;
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(0.14, t + 0.006);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.075);
+      osc.connect(bp);
+      bp.connect(g);
+      this.connectSfx(g, true);
+      osc.start(t);
+      osc.stop(t + 0.085);
+    });
+  }
+
+  public playCellDoorClang(): void {
+    if (this.muted || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    // Heavy steel bar slam with metallic ring
+    const freqs = [142, 286, 448, 720];
+    freqs.forEach((f, idx) => {
+      const osc = this.ctx!.createOscillator();
+      const g = this.ctx!.createGain();
+      osc.type = idx === 0 ? 'sawtooth' : 'triangle';
+      osc.frequency.setValueAtTime(f, now);
+      osc.frequency.exponentialRampToValueAtTime(f * 0.88, now + 0.55);
+      const peak = idx === 0 ? 0.13 : 0.055;
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(peak, now + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.62);
+      osc.connect(g);
+      this.connectSfx(g, true);
+      osc.start(now);
+      osc.stop(now + 0.65);
+    });
+  }
+
+  public playReleaseChime(): void {
+    if (this.muted || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    [523.25, 659.25, 783.99, 1046.5].forEach((freq, i) => {
+      const t = now + i * 0.08;
+      const osc = this.ctx!.createOscillator();
+      const g = this.ctx!.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(0.08, t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.5);
+      osc.connect(g);
+      this.connectSfx(g, true);
+      osc.start(t);
+      osc.stop(t + 0.52);
+    });
+  }
+
+  public playFarmWork(kind: 'plow' | 'plant' | 'water' | 'harvest'): void {
+    if (this.muted || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    if (kind === 'harvest') {
+      this.playReleaseChime();
+      return;
+    }
+    const base = kind === 'plow' ? 115 : kind === 'plant' ? 280 : 620;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = kind === 'water' ? 'sine' : 'triangle';
+    osc.frequency.setValueAtTime(base, now);
+    osc.frequency.exponentialRampToValueAtTime(kind === 'water' ? 980 : base * 0.65, now + 0.16);
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.075, now + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+    osc.connect(g);
+    this.connectSfx(g, false);
+    osc.start(now);
+    osc.stop(now + 0.24);
+  }
+
   public stopVoice(): void {
     if (this.currentAudio) {
       this.currentAudio.onended = null;

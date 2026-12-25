@@ -180,3 +180,92 @@ export function computeServerCartCheckout(
 
   return { ok: true, total, purchasedIds, nextProfile };
 }
+
+export const MAX_WORLD_PLAYERS = 50;
+
+export interface FriendRecord {
+  displayId: string;
+  playerId: string;
+  username: string;
+  online: boolean;
+  shareLocation?: boolean;
+  x?: number;
+  z?: number;
+}
+
+export interface FriendInvite {
+  id: string;
+  fromDisplayId: string;
+  fromPlayerId: string;
+  fromUsername: string;
+  toDisplayId: string;
+  createdAt: number;
+}
+
+export interface DirectMessage {
+  id: string;
+  fromDisplayId: string;
+  fromUsername: string;
+  toDisplayId: string;
+  text: string;
+  timestamp: number;
+}
+
+export interface VoiceSignalPayload {
+  fromDisplayId: string;
+  fromUsername: string;
+  toDisplayId: string;
+  type: 'offer' | 'answer' | 'ice' | 'hangup' | 'call_invite';
+  data?: unknown;
+}
+
+export interface FootballNetState {
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  scoreBlue: number;
+  scoreRed: number;
+  lastScorer: 'blue' | 'red' | null;
+}
+
+export function generateDisplayPlayerId(rawPlayerId: string): string {
+  const src = String(rawPlayerId || 'guest');
+  let hash = 2166136261;
+  for (let i = 0; i < src.length; i++) {
+    hash ^= src.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  const num = 100000 + (Math.abs(hash >>> 0) % 900000);
+  return `UZ-${num}`;
+}
+
+export function sanitizeDisplayPlayerId(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const cleaned = raw.trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
+  if (/^UZ-\d{6}$/.test(cleaned)) return cleaned;
+  if (/^\d{6}$/.test(cleaned)) return `UZ-${cleaned}`;
+  return '';
+}
+
+export function sanitizeDirectMessage(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  return raw.replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, 220);
+}
+
+export function sanitizeFootballKick(raw: unknown): {
+  dirX: number;
+  dirZ: number;
+  power: number;
+  lift: number;
+} {
+  const d = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const dirX = typeof d.dirX === 'number' && Number.isFinite(d.dirX) ? Math.max(-1, Math.min(1, d.dirX)) : 0;
+  const dirZ = typeof d.dirZ === 'number' && Number.isFinite(d.dirZ) ? Math.max(-1, Math.min(1, d.dirZ)) : 1;
+  const power = typeof d.power === 'number' && Number.isFinite(d.power) ? Math.max(4, Math.min(26, d.power)) : 14;
+  const lift = typeof d.lift === 'number' && Number.isFinite(d.lift) ? Math.max(0, Math.min(0.65, d.lift)) : 0.2;
+  return { dirX, dirZ, power, lift };
+}
+

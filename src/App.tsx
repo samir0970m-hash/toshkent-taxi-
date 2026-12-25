@@ -3,8 +3,16 @@ import { onAuthStateChanged, type User } from 'firebase/auth';
 import { AuthOnboardingModal } from './components/AuthOnboardingModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ProfileModal } from './components/ProfileModal';
+import { PrisonOverlay } from './components/PrisonOverlay';
+import { SmartphoneModal } from './components/SmartphoneModal';
 import { YandexAppModal } from './components/YandexAppModal';
 import type { YandexPaymentMethod, YandexPlace } from './game/yandexRules';
+import type {
+  DirectMessage,
+  FriendInvite,
+  FriendRecord,
+  VoiceSignalPayload,
+} from './game/multiplayerRules';
 import {
   auth,
   fetchPlayerProfile,
@@ -175,6 +183,22 @@ export default function App() {
   });
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
+  const [friends, setFriends] = useState<FriendRecord[]>([]);
+  const [invites, setInvites] = useState<FriendInvite[]>([]);
+  const [directMessages, setDirectMessages] = useState<DirectMessage[]>([]);
+  const [activeCallPeer, setActiveCallPeer] = useState<{
+    displayId: string;
+    username: string;
+    state: 'calling' | 'ringing' | 'connected';
+  } | null>(null);
+  const [micMuted, setMicMuted] = useState(false);
+  const pcRef = useRef<RTCPeerConnection | null>(null);
+  const localStreamRef = useRef<MediaStream | null>(null);
+  const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
+  const pendingOfferRef = useRef<{ fromDisplayId: string; sdp: RTCSessionDescriptionInit } | null>(null);
+  const activeCallPeerRef = useRef(activeCallPeer);
+  activeCallPeerRef.current = activeCallPeer;
+  const voiceSignalHandlerRef = useRef<(sig: VoiceSignalPayload) => void>(() => undefined);
   const [selectedLandmark, setSelectedLandmark] = useState<SamarkandLandmarkInfo>(SAMARKAND_LANDMARKS[0]);
   const [hud, setHud] = useState<HudSnapshot>(() => ({
     phase: 'title',
@@ -275,6 +299,26 @@ export default function App() {
     bookGlowId: 0,
     diplomaBurstId: 0,
     visualFilter: 'natural',
+    carDirt: 18,
+    carWashPhase: 'idle',
+    carWashProgress: 0,
+    footballScoreBlue: 0,
+    footballScoreRed: 0,
+    playerDisplayId: 'UZ-000000',
+    playerX: 0,
+    playerZ: 62,
+    playerHeading: Math.PI,
+    speedLimitKmh: 60,
+    ambulanceActive: false,
+    ambulanceTargetLabel: '',
+    shareLocationWithFriends: true,
+    jailStage: 'none',
+    jailSeverity: 'minor',
+    jailCrimeLabel: '',
+    jailRemainingSec: 0,
+    jailMealCooldownSec: 0,
+    jailMealsClaimed: 0,
+    jailEscapeAlert: false,
   }));
 
   const updateSave = useCallback((updater: (prev: SaveState) => SaveState) => {
@@ -339,6 +383,16 @@ export default function App() {
       },
       onLeaderboard: (entries) => {
         setLeaderboard(entries);
+      },
+      onFriendState: (payload) => {
+        setFriends(payload.friends);
+        setInvites(payload.invites);
+      },
+      onDirectMessage: (dm) => {
+        setDirectMessages((prev) => [...prev.slice(-79), dm]);
+      },
+      onVoiceSignal: (sig) => {
+        voiceSignalHandlerRef.current(sig);
       },
     });
     engineRef.current = engine;
@@ -546,13 +600,140 @@ export default function App() {
     }
   }, [activeModal, hud.phase]);
 
-  // Global keyboard shortcuts (Title Enter/Space, Pause Esc/P, Garage G, Houses U, Map Tab, Camera C, Time N, Mute M)
+  const cleanupVoiceCall = useCallback(() => {
+    try {
+      pcRef.current?.close();
+    } catch {
+      // ignore
+    }
+    pcRef.current = null;
+    if (localStreamRef.current) {
+      localStreamRef.current.getTracks().forEach((t) => t.stop());
+      localStreamRef.current = null;
+    }
+    if (remoteAudioRef.current) {
+      remoteAudioRef.current.srcObject = null;
+    }
+    pendingOfferRef.current = null;
+    setActiveCallPeer(null);
+    setMicMuted(false);
+  }, []);
+
+  const ensurePeerConnection = useCallback(async (peerDisplayId: string) => {
+    const pc = new RTCPeerConnection({
+      iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
+    });
+    pcRef.current = pc;
+    pc.onicecandidate = (ev) => {
+      if (ev.candidate) {
+        engineRef.current?.sendVoiceSignal(peerDisplayId, 'ice', ev.candidate.toJSON());
+      }
+    };
+    pc.ontrack = (ev) => {
+      if (remoteAudioRef.current && ev.streams[0]) {
+        remoteAudioRef.current.srcObject = ev.streams[0];
+        void remoteAudioRef.current.play().catch(() => undefined);
+      }
+    };
+    pc.onconnectionstatechange = () => {
+      if (pc.connectionState === 'connected') {
+        setActiveCallPeer((prev) => (prev ? { ...prev, state: 'connected' } : prev));
+      } else if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+        cleanupVoiceCall();
+      }
+    };
+    if (navigator.mediaDevices?.getUserMedia) {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        localStreamRef.current = stream;
+        stream.getTracks().forEach((track) => pc.addTrack(track, stream));
+      } catch {
+        // User denied microphone permission — allow listen-only signaling fallback
+      }
+    }
+    return pc;
+  }, [cleanupVoiceCall]);
+
+  const handleStartVoiceCall = useCallback(async (friend: FriendRecord) => {
+    cleanupVoiceCall();
+    setActiveCallPeer({ displayId: friend.displayId, username: friend.username, state: 'calling' });
+    const pc = await ensurePeerConnection(friend.displayId);
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+    engineRef.current?.sendVoiceSignal(friend.displayId, 'offer', offer);
+  }, [cleanupVoiceCall, ensurePeerConnection]);
+
+  const handleAcceptVoiceCall = useCallback(async () => {
+    const pending = pendingOfferRef.current;
+    if (!pending) return;
+    pendingOfferRef.current = null;
+    const pc = await ensurePeerConnection(pending.fromDisplayId);
+    await pc.setRemoteDescription(new RTCSessionDescription(pending.sdp));
+    const answer = await pc.createAnswer();
+    await pc.setLocalDescription(answer);
+    engineRef.current?.sendVoiceSignal(pending.fromDisplayId, 'answer', answer);
+    setActiveCallPeer((prev) => (prev ? { ...prev, state: 'connected' } : prev));
+  }, [ensurePeerConnection]);
+
+  const handleEndVoiceCall = useCallback(() => {
+    const peer = activeCallPeerRef.current;
+    if (peer) {
+      engineRef.current?.sendVoiceSignal(peer.displayId, 'hangup');
+    }
+    cleanupVoiceCall();
+  }, [cleanupVoiceCall]);
+
+  const handleToggleMicMute = useCallback(() => {
+    setMicMuted((prev) => {
+      const next = !prev;
+      localStreamRef.current?.getAudioTracks().forEach((track) => {
+        track.enabled = !next;
+      });
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    voiceSignalHandlerRef.current = (sig) => {
+      if (sig.type === 'offer' && sig.data) {
+        pendingOfferRef.current = {
+          fromDisplayId: sig.fromDisplayId,
+          sdp: sig.data as RTCSessionDescriptionInit,
+        };
+        setActiveCallPeer({
+          displayId: sig.fromDisplayId,
+          username: sig.fromUsername || sig.fromDisplayId,
+          state: 'ringing',
+        });
+        setActiveModal('smartphone');
+      } else if (sig.type === 'answer' && sig.data && pcRef.current) {
+        void pcRef.current
+          .setRemoteDescription(new RTCSessionDescription(sig.data as RTCSessionDescriptionInit))
+          .then(() => {
+            setActiveCallPeer((prev) => (prev ? { ...prev, state: 'connected' } : prev));
+          })
+          .catch(() => undefined);
+      } else if (sig.type === 'ice' && sig.data && pcRef.current) {
+        void pcRef.current
+          .addIceCandidate(new RTCIceCandidate(sig.data as RTCIceCandidateInit))
+          .catch(() => undefined);
+      } else if (sig.type === 'hangup') {
+        cleanupVoiceCall();
+      }
+    };
+  }, [cleanupVoiceCall]);
+
+  useEffect(() => {
+    return () => cleanupVoiceCall();
+  }, [cleanupVoiceCall]);
+
+  // Global keyboard shortcuts (Title Enter/Space, Pause Esc/P, Garage G, Houses U, Smartphone Tab, Time N, Weather V, Mute M)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.code === 'Tab') {
         e.preventDefault();
         if (hud.phase === 'title') return;
-        handleOpenModal(activeModal === 'map' ? 'none' : 'map');
+        handleOpenModal(activeModal === 'smartphone' ? 'none' : 'smartphone');
         return;
       }
       if (hud.phase === 'title') {
@@ -914,22 +1095,22 @@ export default function App() {
           onEnterBank3D={() => {
             setActiveModal('none');
             engineRef.current?.resume();
-            engineRef.current?.enterBank();
+            engineRef.current?.routeToLifeLocation('bank');
           }}
           onEnterCafe3D={() => {
             setActiveModal('none');
             engineRef.current?.resume();
-            engineRef.current?.enterCafe();
+            engineRef.current?.routeToLifeLocation('cafe');
           }}
           onEnterClothing3D={() => {
             setActiveModal('none');
             engineRef.current?.resume();
-            engineRef.current?.enterClothing();
+            engineRef.current?.routeToLifeLocation('clothing');
           }}
           onEnterPharmacy3D={() => {
             setActiveModal('none');
             engineRef.current?.resume();
-            engineRef.current?.enterPharmacy();
+            engineRef.current?.routeToLifeLocation('pharmacy');
           }}
           onOpenMap={() => handleOpenModal('map')}
           onCycleCamera={() => engineRef.current?.cycleCamera()}
@@ -980,6 +1161,8 @@ export default function App() {
           onExportGlb={() => void engineRef.current?.exportActiveCarGlb()}
           onOpenProfile={() => handleOpenModal('profile')}
           onOpenYandex={() => handleOpenModal('yandex')}
+          onToggleDayNight={() => engineRef.current?.toggleDayNight()}
+          onOpenSmartphone={() => handleOpenModal('smartphone')}
         />
       )}
 
@@ -1592,6 +1775,10 @@ export default function App() {
             return true;
           }}
           onEarnMoney={(amount, xp, label) => {
+            if (engineRef.current?.isPlayerJailed()) {
+              engineRef.current.pushFloatingText('Qamoqda pul yig‘ish taqiqlangan!', 'warn');
+              return;
+            }
             const cur = saveRef.current;
             commitSaveWithAchievements({
               ...cur,
@@ -1607,9 +1794,10 @@ export default function App() {
             handleLocateGps(x, z, label);
           }}
           onRideToPlace={(place: YandexPlace) => {
-            engineRef.current?.fastTravelTo(place.city);
+            // Set GPS route instead of instant teleport so player drives to the venue!
             engineRef.current?.setCustomGps({ x: place.x, z: place.z, label: place.name });
-            engineRef.current?.triggerConfetti();
+            engineRef.current?.pushFloatingText(`GPS: ${place.name}`, 'score');
+            handleOpenModal('none');
           }}
           onClose={() => handleOpenModal('none')}
         />
@@ -1628,6 +1816,63 @@ export default function App() {
           onLogout={() => void handleLogout()}
           onGoogleLogin={() => void handleGoogleLogin()}
           onClose={() => handleOpenModal('none')}
+        />
+      )}
+
+      {activeModal === 'smartphone' && (
+        <SmartphoneModal
+          hud={hud}
+          save={save}
+          userEmail={firebaseUser?.email ?? null}
+          friends={friends}
+          invites={invites}
+          chatMessages={chatMessages}
+          directMessages={directMessages}
+          activeCallPeer={activeCallPeer}
+          micMuted={micMuted}
+          onClose={() => handleOpenModal('none')}
+          onToggleDayNight={() => engineRef.current?.toggleDayNight()}
+          onCycleWeather={() => engineRef.current?.cycleWeather()}
+          onCycleVisualFilter={() => engineRef.current?.cycleVisualFilter()}
+          onToggleMute={() => engineRef.current?.toggleMute()}
+          onSetGps={(x, z, label) => {
+            engineRef.current?.setCustomGps({ x, z, label });
+            handleOpenModal('none');
+          }}
+          onClearGps={() => engineRef.current?.setCustomGps(null)}
+          onSearchFriend={(displayId) =>
+            engineRef.current
+              ? engineRef.current.searchFriendById(displayId)
+              : Promise.resolve({ found: false, reason: 'Offline' })
+          }
+          onInviteFriend={(toDisplayId) => engineRef.current?.sendFriendInvite(toDisplayId)}
+          onRespondInvite={(fromDisplayId, accept) =>
+            engineRef.current?.respondFriendInvite(fromDisplayId, accept)
+          }
+          onToggleShareLocation={(share) =>
+            engineRef.current?.setShareLocationWithFriends(share)
+          }
+          onSendChat={(text) => engineRef.current?.sendChatMessage(text)}
+          onSendDm={(toDisplayId, text) => engineRef.current?.sendDirectMessage(toDisplayId, text)}
+          onStartVoiceCall={(friend) => void handleStartVoiceCall(friend)}
+          onAcceptVoiceCall={() => void handleAcceptVoiceCall()}
+          onEndVoiceCall={handleEndVoiceCall}
+          onToggleMicMute={handleToggleMicMute}
+          onOpenModal={(modal) => handleOpenModal(modal)}
+          onStartAmbulance={() => {
+            engineRef.current?.startAmbulanceMission();
+            handleOpenModal('none');
+          }}
+        />
+      )}
+
+      <audio ref={remoteAudioRef} autoPlay className="hidden" />
+
+      {hud.phase !== 'title' && (
+        <PrisonOverlay
+          hud={hud}
+          onClaimMeal={() => engineRef.current?.claimDailyPrisonMeal()}
+          onAttemptEscape={() => engineRef.current?.attemptPrisonEscapeAction()}
         />
       )}
 

@@ -37,6 +37,7 @@ import {
   ShoppingBag,
   ShoppingCart,
   SlidersHorizontal,
+  Smartphone,
   Snowflake,
   Sparkles,
   Sprout,
@@ -114,6 +115,8 @@ interface GameHudProps {
   onExportGlb: () => void;
   onOpenProfile: () => void;
   onOpenYandex: () => void;
+  onToggleDayNight: () => void;
+  onOpenSmartphone: () => void;
 }
 
 export function GameHud({
@@ -168,6 +171,8 @@ export function GameHud({
   onExportGlb,
   onOpenProfile,
   onOpenYandex,
+  onToggleDayNight,
+  onOpenSmartphone,
 }: GameHudProps) {
   const minimapRef = useRef<HTMLCanvasElement | null>(null);
   const touchStateRef = useRef({ throttle: 0, steer: 0, drift: false });
@@ -579,6 +584,53 @@ export function GameHud({
             >
               <User className="w-4 h-4 text-sky-300" />
               <span className="hidden sm:inline">Profil</span>
+            </button>
+
+            <button
+              type="button"
+              tabIndex={-1}
+              data-testid="hud-phone-btn"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onOpenSmartphone();
+              }}
+              aria-label="Smartfonni ochish"
+              title="Smartfon: GPS, Do‘stlar, Qo‘ng‘iroq [Tab]"
+              className="h-9 sm:h-10 px-2.5 rounded-lg border border-emerald-400/45 text-emerald-100 hover:bg-emerald-950/90 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shadow-lg"
+              style={{ backgroundColor: 'rgba(11, 20, 35, 0.92)' }}
+            >
+              <Smartphone className="w-4 h-4 text-emerald-300" />
+              <span className="hidden sm:inline">Telefon</span>
+            </button>
+
+            <button
+              type="button"
+              tabIndex={-1}
+              data-testid="hud-day-night-btn"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onToggleDayNight();
+              }}
+              aria-label={hud.timeOfDay === 'night' ? 'Kunduz rejimiga o‘tish' : 'Tun rejimiga o‘tish'}
+              title={hud.timeOfDay === 'night' ? 'Kunduz rejimiga o‘tish' : 'Tun rejimiga o‘tish'}
+              className={`h-9 sm:h-10 px-2.5 rounded-lg border text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shadow-lg ${
+                hud.timeOfDay === 'night'
+                  ? 'border-indigo-400/75 text-indigo-100 hover:bg-indigo-950/90'
+                  : 'border-amber-400/70 text-amber-100 hover:bg-amber-950/80'
+              }`}
+              style={{
+                backgroundColor:
+                  hud.timeOfDay === 'night'
+                    ? 'rgba(18, 22, 54, 0.94)'
+                    : 'rgba(38, 28, 10, 0.9)',
+              }}
+            >
+              {hud.timeOfDay === 'night' ? (
+                <Moon className="w-4 h-4 text-indigo-300" />
+              ) : (
+                <Sun className="w-4 h-4 text-[#facc15]" />
+              )}
+              <span>{hud.timeOfDay === 'night' ? 'Tun' : 'Kun'}</span>
             </button>
 
             <button
@@ -1328,7 +1380,7 @@ export function GameHud({
                 }}
                 className="absolute bottom-1 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded bg-[#0f172a]/90 border border-white/15 text-[10px] font-semibold text-slate-200 hover:text-[#facc15] cursor-pointer whitespace-nowrap"
               >
-                {hud.cityName} · Tab
+                {hud.cityName}
               </button>
             </div>
           ) : (
@@ -1352,6 +1404,31 @@ export function GameHud({
 
         {/* Bottom-Center Contextual Pickup / Dropoff Action */}
         <div className="flex flex-col items-center gap-2 mx-auto">
+          {hud.carWashPhase !== 'idle' && hud.carWashPhase !== 'done' && (
+            <div
+              data-testid="hud-car-wash-progress"
+              className="rounded-lg border border-cyan-400/70 px-4 py-2 shadow-xl min-w-[220px] text-center"
+              style={{ backgroundColor: 'rgba(10, 28, 44, 0.94)' }}
+            >
+              <div className="text-[11px] font-extrabold text-cyan-200 uppercase tracking-wide">
+                {hud.carWashPhase === 'spraying'
+                  ? 'AquaLux · Suv purkalmoqda...'
+                  : hud.carWashPhase === 'soaping'
+                    ? 'Sovun ko‘piklari...'
+                    : hud.carWashPhase === 'brushing'
+                      ? 'Cho‘tkalar ishlamoqda...'
+                      : hud.carWashPhase === 'rinsing'
+                        ? 'Chayish bosqichi...'
+                        : 'Quritish...'}
+              </div>
+              <div className="mt-1.5 h-2 w-full rounded-full bg-slate-800 overflow-hidden">
+                <div
+                  className="h-full bg-cyan-400 transition-all duration-150"
+                  style={{ width: `${Math.max(4, Math.min(100, Math.round(hud.carWashProgress * 100)))}%` }}
+                />
+              </div>
+            </div>
+          )}
           {hud.nearbyAction && (
             <button
               type="button"
@@ -1456,6 +1533,21 @@ export function GameHud({
               </div>
             )}
           </div>
+
+          {/* Speed Limit Sign Badge while driving */}
+          {hud.playerMode === 'driving' && (
+            <div
+              data-testid="hud-speed-limit"
+              title={`Tezlik cheklovi: ${hud.speedLimitKmh} km/s`}
+              className={`w-12 h-12 rounded-full border-4 flex items-center justify-center font-black text-base tabular-nums shadow-lg shrink-0 ${
+                hud.speedKmh > hud.speedLimitKmh + 8
+                  ? 'bg-rose-50 border-rose-600 text-rose-700 animate-pulse'
+                  : 'bg-white border-rose-500 text-slate-900'
+              }`}
+            >
+              {hud.speedLimitKmh}
+            </div>
+          )}
 
           {/* Analog Needle + Glowing Digital LED Speedometer Gauge */}
           <SpeedometerGauge

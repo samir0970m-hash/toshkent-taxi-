@@ -7,15 +7,25 @@ import { fileURLToPath } from 'node:url';
 import { Server as SocketIOServer } from 'socket.io';
 import { GoogleGenAI } from '@google/genai';
 import {
+  MAX_WORLD_PLAYERS,
   clampWorldCoord,
   computeServerCartCheckout,
+  generateDisplayPlayerId,
   generateUzCardNumber,
+  sanitizeDirectMessage,
+  sanitizeDisplayPlayerId,
+  sanitizeFootballKick,
   sanitizeOutfit,
   sanitizePlayerId,
   sanitizePlayerMode,
   sanitizeUsername,
+  type DirectMessage,
+  type FootballNetState,
+  type FriendInvite,
+  type FriendRecord,
   type MultiplayerPlayerView,
   type ServerPlayerProfile,
+  type VoiceSignalPayload,
 } from './src/game/multiplayerRules.ts';
 import { sanitizeChatText, sortLeaderboard } from './src/game/lifeRules.ts';
 import { sanitizeClanInfo, sortFashionLeaderboard } from './src/game/expansionRules.ts';
@@ -333,18 +343,84 @@ async function startServer() {
     maxHttpBufferSize: 32 * 1024,
   });
 
+  const displayIdToSocketId = new Map<string, string>();
+  const socketIdToDisplayId = new Map<string, string>();
+  const friendsByDisplayId = new Map<string, Set<string>>();
+  const pendingInvitesByTarget = new Map<string, FriendInvite[]>();
+  const shareLocationByDisplayId = new Map<string, boolean>();
+  const footballState: FootballNetState = {
+    x: 0,
+    y: 0.34,
+    z: 0,
+    vx: 0,
+    vy: 0,
+    vz: 0,
+    scoreBlue: 0,
+    scoreRed: 0,
+    lastScorer: null,
+  };
+
+  const buildFriendListFor = (myDisplayId: string): FriendRecord[] => {
+    const ids = Array.from(friendsByDisplayId.get(myDisplayId) ?? []);
+    return ids.map((fid) => {
+      const sid = displayIdToSocketId.get(fid);
+      const view = sid ? activeSockets.get(sid) : undefined;
+      const allowLoc = shareLocationByDisplayId.get(fid) !== false;
+      return {
+        displayId: fid,
+        playerId: view?.playerId ?? fid,
+        username: view?.username ?? `O‘yinchi ${fid}`,
+        online: Boolean(view),
+        shareLocation: allowLoc,
+        x: view && allowLoc ? view.x : undefined,
+        z: view && allowLoc ? view.z : undefined,
+      };
+    });
+  };
+
+  const emitFriendSync = (displayId: string) => {
+    const sid = displayIdToSocketId.get(displayId);
+    if (!sid) return;
+    io.to(sid).emit('friend:state', {
+      friends: buildFriendListFor(displayId),
+      invites: pendingInvitesByTarget.get(displayId) ?? [],
+    });
+  };
+
   io.on('connection', (socket) => {
     let boundPlayerId = '';
+    let boundDisplayId = '';
     let lastMoveTs = 0;
     let lastChatTs = 0;
 
     socket.on('player:join', (payload: unknown) => {
+      if (activeSockets.size >= MAX_WORLD_PLAYERS && !activeSockets.has(socket.id)) {
+        socket.emit('world:full', { max: MAX_WORLD_PLAYERS });
+        return;
+      }
       const data = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
       const pid = sanitizePlayerId(data.playerId) || `p_${socket.id.slice(0, 12)}`;
       const username = sanitizeUsername(data.username);
+      const displayId = generateDisplayPlayerId(pid);
       boundPlayerId = pid;
+      boundDisplayId = displayId;
+      displayIdToSocketId.set(displayId, socket.id);
+      socketIdToDisplayId.set(socket.id, displayId);
+      if (!shareLocationByDisplayId.has(displayId)) {
+        shareLocationByDisplayId.set(displayId, true);
+      }
 
       const profile = getOrCreateProfile(pid, username);
+      if (typeof data.money === 'number' && Number.isFinite(data.money) && data.money >= 0 && !data.__serverReset) {
+        if (profile.money === 450000 && profile.inventory.length === 0 && !profile.hasBankCard) {
+          profile.money = Math.round(data.money);
+        }
+      }
+      if (typeof data.bankBalance === 'number' && Number.isFinite(data.bankBalance) && data.bankBalance >= 0) {
+        if (profile.bankBalance === 150000 && !profile.hasBankCard) {
+          profile.bankBalance = Math.round(data.bankBalance);
+        }
+      }
       const view: MultiplayerPlayerView = {
         playerId: pid,
         username,
@@ -362,9 +438,13 @@ async function startServer() {
 
       socket.emit('world:init', {
         profile,
+        displayId,
+        maxPlayers: MAX_WORLD_PLAYERS,
         players: Array.from(activeSockets.values()).filter((p) => p.playerId !== pid),
         count: activeSockets.size,
+        football: footballState,
       });
+      emitFriendSync(displayId);
       socket.broadcast.emit('player:moved', view);
       io.emit('world:count', { count: activeSockets.size });
     });
@@ -527,9 +607,176 @@ async function startServer() {
       });
     });
 
+    socket.on('friend:location_pref', (payload: unknown) => {
+      if (!boundDisplayId) return;
+      const d = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
+      shareLocationByDisplayId.set(boundDisplayId, Boolean(d.shareLocation));
+      for (const fid of friendsByDisplayId.get(boundDisplayId) ?? []) {
+        emitFriendSync(fid);
+      }
+    });
+
+    socket.on('friend:search', (payload: unknown) => {
+      const d = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
+      const targetDisplayId = sanitizeDisplayPlayerId(d.displayId);
+      if (!targetDisplayId) {
+        socket.emit('friend:search_result', { found: false, reason: 'ID formati: UZ-123456' });
+        return;
+      }
+      const sid = displayIdToSocketId.get(targetDisplayId);
+      const view = sid ? activeSockets.get(sid) : undefined;
+      if (!view) {
+        socket.emit('friend:search_result', { found: false, reason: 'Bu ID bilan faol o‘yinchi topilmadi' });
+        return;
+      }
+      socket.emit('friend:search_result', {
+        found: true,
+        player: {
+          displayId: targetDisplayId,
+          playerId: view.playerId,
+          username: view.username,
+          online: true,
+          shareLocation: shareLocationByDisplayId.get(targetDisplayId) !== false,
+          x: shareLocationByDisplayId.get(targetDisplayId) !== false ? view.x : undefined,
+          z: shareLocationByDisplayId.get(targetDisplayId) !== false ? view.z : undefined,
+        } satisfies FriendRecord,
+      });
+    });
+
+    socket.on('friend:invite', (payload: unknown) => {
+      if (!boundDisplayId || !boundPlayerId) return;
+      const d = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
+      const targetDisplayId = sanitizeDisplayPlayerId(d.toDisplayId);
+      if (!targetDisplayId || targetDisplayId === boundDisplayId) return;
+      const view = activeSockets.get(socket.id);
+      const invite: FriendInvite = {
+        id: `inv_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+        fromDisplayId: boundDisplayId,
+        fromPlayerId: boundPlayerId,
+        fromUsername: view?.username ?? 'Haydovchi',
+        toDisplayId: targetDisplayId,
+        createdAt: Date.now(),
+      };
+      const existing = pendingInvitesByTarget.get(targetDisplayId) ?? [];
+      if (!existing.some((x) => x.fromDisplayId === boundDisplayId)) {
+        existing.push(invite);
+        pendingInvitesByTarget.set(targetDisplayId, existing.slice(-12));
+        emitFriendSync(targetDisplayId);
+      }
+      socket.emit('friend:invite_sent', { ok: true, toDisplayId: targetDisplayId });
+    });
+
+    socket.on('friend:respond', (payload: unknown) => {
+      if (!boundDisplayId) return;
+      const d = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
+      const fromDisplayId = sanitizeDisplayPlayerId(d.fromDisplayId);
+      const accept = Boolean(d.accept);
+      const list = (pendingInvitesByTarget.get(boundDisplayId) ?? []).filter((x) => x.fromDisplayId !== fromDisplayId);
+      pendingInvitesByTarget.set(boundDisplayId, list);
+      if (accept && fromDisplayId) {
+        if (!friendsByDisplayId.has(boundDisplayId)) friendsByDisplayId.set(boundDisplayId, new Set());
+        if (!friendsByDisplayId.has(fromDisplayId)) friendsByDisplayId.set(fromDisplayId, new Set());
+        friendsByDisplayId.get(boundDisplayId)!.add(fromDisplayId);
+        friendsByDisplayId.get(fromDisplayId)!.add(boundDisplayId);
+        emitFriendSync(fromDisplayId);
+      }
+      emitFriendSync(boundDisplayId);
+    });
+
+    socket.on('friend:request_sync', () => {
+      if (boundDisplayId) emitFriendSync(boundDisplayId);
+    });
+
+    socket.on('dm:send', (payload: unknown) => {
+      if (!boundDisplayId) return;
+      const d = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
+      const toDisplayId = sanitizeDisplayPlayerId(d.toDisplayId);
+      const text = sanitizeDirectMessage(d.text);
+      if (!toDisplayId || !text) return;
+      const view = activeSockets.get(socket.id);
+      const dm: DirectMessage = {
+        id: `dm_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+        fromDisplayId: boundDisplayId,
+        fromUsername: view?.username ?? 'Haydovchi',
+        toDisplayId,
+        text,
+        timestamp: Date.now(),
+      };
+      const targetSid = displayIdToSocketId.get(toDisplayId);
+      if (targetSid) io.to(targetSid).emit('dm:receive', dm);
+      socket.emit('dm:receive', dm);
+    });
+
+    socket.on('voice:signal', (payload: unknown) => {
+      if (!boundDisplayId || !payload || typeof payload !== 'object') return;
+      const d = payload as Partial<VoiceSignalPayload>;
+      const toDisplayId = sanitizeDisplayPlayerId(d.toDisplayId);
+      if (!toDisplayId || !d.type) return;
+      const validTypes = new Set(['offer', 'answer', 'ice', 'hangup', 'call_invite']);
+      if (!validTypes.has(d.type)) return;
+      const targetSid = displayIdToSocketId.get(toDisplayId);
+      if (!targetSid) return;
+      const view = activeSockets.get(socket.id);
+      io.to(targetSid).emit('voice:signal', {
+        fromDisplayId: boundDisplayId,
+        fromUsername: view?.username ?? 'Haydovchi',
+        toDisplayId,
+        type: d.type,
+        data: d.data,
+      } satisfies VoiceSignalPayload);
+    });
+
+    socket.on('football:kick', (payload: unknown) => {
+      const k = sanitizeFootballKick(payload);
+      const d = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
+      if (typeof d.x === 'number' && Number.isFinite(d.x)) footballState.x = Math.max(-12, Math.min(12, d.x));
+      if (typeof d.z === 'number' && Number.isFinite(d.z)) footballState.z = Math.max(-17, Math.min(17, d.z));
+      const len = Math.hypot(k.dirX, k.dirZ) || 1;
+      footballState.vx = (k.dirX / len) * k.power;
+      footballState.vz = (k.dirZ / len) * k.power;
+      footballState.vy = Math.max(footballState.vy, k.power * k.lift);
+      socket.broadcast.emit('football:sync', footballState);
+    });
+
+    socket.on('football:goal', (payload: unknown) => {
+      const d = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
+      const team = d.team === 'red' ? 'red' : 'blue';
+      if (team === 'blue') footballState.scoreBlue = Math.min(99, footballState.scoreBlue + 1);
+      else footballState.scoreRed = Math.min(99, footballState.scoreRed + 1);
+      footballState.lastScorer = team;
+      footballState.x = 0;
+      footballState.y = 0.34;
+      footballState.z = 0;
+      footballState.vx = 0;
+      footballState.vy = 0;
+      footballState.vz = 0;
+      io.emit('football:sync', footballState);
+    });
+
+    socket.on('football:reset', () => {
+      footballState.x = 0;
+      footballState.y = 0.34;
+      footballState.z = 0;
+      footballState.vx = 0;
+      footballState.vy = 0;
+      footballState.vz = 0;
+      footballState.scoreBlue = 0;
+      footballState.scoreRed = 0;
+      footballState.lastScorer = null;
+      io.emit('football:sync', footballState);
+    });
+
     socket.on('disconnect', () => {
       const view = activeSockets.get(socket.id);
       activeSockets.delete(socket.id);
+      const disp = socketIdToDisplayId.get(socket.id);
+      socketIdToDisplayId.delete(socket.id);
+      if (disp && displayIdToSocketId.get(disp) === socket.id) {
+        displayIdToSocketId.delete(disp);
+        for (const fid of friendsByDisplayId.get(disp) ?? []) {
+          emitFriendSync(fid);
+        }
+      }
       if (view) {
         socket.broadcast.emit('player:left', { playerId: view.playerId });
       }

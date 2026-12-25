@@ -101,7 +101,7 @@ test('purchaseHouse unlocks house and boosts fare multiplier', () => {
   const baseMult = getHousesBonusMultiplier([]);
   assert.equal(baseMult, 1);
 
-  const initial = { ...createDefaultSave(), money: 800000 };
+  const initial = { ...createDefaultSave(), money: 2500000 };
   const res = purchaseHouse(initial, 'chilonzor');
   assert.equal(res.ok, true);
   assert.ok(res.save.ownedHouses.includes('chilonzor'));
@@ -238,7 +238,7 @@ test('purchaseUpgrade deducts funds, validates ownership, enforces max level, an
 test('enlarged catalog includes Mercedes-Benz G63 AMG and 10 buyable houses', () => {
   assert.equal(HOUSES.length, 10);
   assert.ok(CAR_MAP.gelik);
-  const rich = { ...createDefaultSave(), money: 30000000 };
+  const rich = { ...createDefaultSave(), money: 65000000 };
   const boughtGelik = purchaseCar(rich, 'gelik');
   assert.equal(boughtGelik.ok, true);
   assert.equal(boughtGelik.save.activeCar, 'gelik');

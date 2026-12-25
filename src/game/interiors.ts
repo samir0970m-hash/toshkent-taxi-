@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import type { FurnitureId, InteriorObjectState, ShopItemId } from './types';
+import type { FurnitureId, HouseId, InteriorObjectState, ShopItemId } from './types';
+import { HOUSE_INTERIOR_THEMES } from './prisonAndWorldRules';
 import { SHOP_LOCATIONS, SHOP_MAP } from './data';
 
 export interface InteriorAnchor {
@@ -54,6 +55,7 @@ export interface HouseInteriorHandle {
   anchors: InteriorAnchor[];
   triggerFridgeFlicker: () => void;
   triggerPlaceFoodInFridge: () => void;
+  setHouseTheme: (houseId: HouseId) => void;
   update: (
     dt: number,
     elapsed: number,
@@ -1505,6 +1507,84 @@ export function buildHouseInteriorScene(): HouseInteriorHandle {
   scene.add(massageChair);
   furnitureMeshes.set('massage_chair', massageChair);
 
+  // === UNIQUE ANIMATED HOUSE DECOR: Ceiling Fan, Fireplace, Aquarium ===
+  let activeFanSpeed = 2.2;
+  const ceilingFan = new THREE.Group();
+  ceilingFan.position.set(-2.0, H - 0.35, 1.0);
+  const fanHub = new THREE.Mesh(
+    track(new THREE.CylinderGeometry(0.28, 0.22, 0.24, 12)),
+    track(new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.3, metalness: 0.7 })),
+  );
+  ceilingFan.add(fanHub);
+  for (let b = 0; b < 4; b++) {
+    const blade = new THREE.Mesh(
+      track(new THREE.BoxGeometry(1.85, 0.04, 0.24)),
+      track(new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.6 })),
+    );
+    blade.rotation.y = (b / 4) * Math.PI * 2;
+    blade.position.set(Math.cos(blade.rotation.y) * 1.05, 0, Math.sin(blade.rotation.y) * 1.05);
+    blade.rotation.y = -(b / 4) * Math.PI * 2;
+    ceilingFan.add(blade);
+  }
+  scene.add(ceilingFan);
+
+  // Animated Fireplace (visible in themed traditional & luxury homes)
+  const fireplaceGroup = new THREE.Group();
+  fireplaceGroup.position.set(-8.4, 0, 1.8);
+  const fpSurround = new THREE.Mesh(
+    track(new THREE.BoxGeometry(0.7, 1.45, 2.2)),
+    track(new THREE.MeshStandardMaterial({ color: 0x3f3f46, roughness: 0.78 })),
+  );
+  fpSurround.position.y = 0.72;
+  const fpFlame = new THREE.Mesh(
+    track(new THREE.ConeGeometry(0.32, 0.65, 8)),
+    track(new THREE.MeshBasicMaterial({ color: 0xf97316 })),
+  );
+  fpFlame.position.set(0.38, 0.45, 0);
+  const fpFlameInner = new THREE.Mesh(
+    track(new THREE.ConeGeometry(0.18, 0.42, 8)),
+    track(new THREE.MeshBasicMaterial({ color: 0xfde047 })),
+  );
+  fpFlameInner.position.set(0.4, 0.36, 0);
+  fireplaceGroup.add(fpSurround, fpFlame, fpFlameInner);
+  fireplaceGroup.visible = false;
+  scene.add(fireplaceGroup);
+
+  // Animated Glowing Aquarium (visible in modern/luxury homes)
+  const aquariumGroup = new THREE.Group();
+  aquariumGroup.position.set(1.2, 0, -6.2);
+  const aqStand = new THREE.Mesh(
+    track(new THREE.BoxGeometry(2.6, 0.9, 0.75)),
+    track(new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.5 })),
+  );
+  aqStand.position.y = 0.45;
+  const aqGlass = new THREE.Mesh(
+    track(new THREE.BoxGeometry(2.5, 1.05, 0.65)),
+    track(new THREE.MeshStandardMaterial({
+      color: 0x0ea5e9,
+      emissive: 0x0284c7,
+      emissiveIntensity: 0.45,
+      transparent: true,
+      opacity: 0.78,
+      roughness: 0.1,
+    })),
+  );
+  aqGlass.position.y = 1.42;
+  const fishList: THREE.Mesh[] = [];
+  [0xf97316, 0xfacc15, 0xf43f5e].forEach((fc, idx) => {
+    const f = new THREE.Mesh(
+      track(new THREE.SphereGeometry(0.09, 8, 6)),
+      track(new THREE.MeshBasicMaterial({ color: fc })),
+    );
+    f.scale.set(1.6, 0.8, 0.6);
+    f.position.set(-0.6 + idx * 0.55, 1.3 + (idx % 2) * 0.25, 0.05);
+    aquariumGroup.add(f);
+    fishList.push(f);
+  });
+  aquariumGroup.add(aqStand, aqGlass);
+  aquariumGroup.visible = false;
+  scene.add(aquariumGroup);
+
   const anchors: InteriorAnchor[] = [
     { type: 'interior_tv', label: 'Televizorni yoqish / o‘chirish', x: -4.4, z: 1.5, radius: 2.3 },
     { type: 'interior_lights', label: 'Chiroqlarni yoqish / o‘chirish', x: -4.95, z: 0.85, radius: 2.2 },
@@ -1713,6 +1793,30 @@ export function buildHouseInteriorScene(): HouseInteriorHandle {
         }
         tvTex.needsUpdate = true;
       }
+
+      // Unique animated interior elements
+      ceilingFan.rotation.y += activeFanSpeed * dt;
+      if (fireplaceGroup.visible) {
+        fpFlame.scale.set(1 + Math.sin(elapsed * 14) * 0.14, 0.9 + Math.cos(elapsed * 18) * 0.22, 1);
+        fpFlameInner.scale.set(1 + Math.cos(elapsed * 16) * 0.12, 0.85 + Math.sin(elapsed * 22) * 0.25, 1);
+      }
+      if (aquariumGroup.visible) {
+        fishList.forEach((f, i) => {
+          f.position.x = Math.sin(elapsed * (0.9 + i * 0.25) + i * 2.1) * 0.9;
+          f.position.y = 1.4 + Math.cos(elapsed * 1.8 + i) * 0.22;
+        });
+      }
+    },
+    setHouseTheme: (houseId: HouseId) => {
+      const theme = HOUSE_INTERIOR_THEMES[houseId] ?? HOUSE_INTERIOR_THEMES.chilonzor;
+      wallMat.color.setHex(theme.wallColor);
+      accentWallMat.color.setHex(theme.accentWallColor);
+      (floor.material as THREE.MeshStandardMaterial).color.setHex(theme.floorTint);
+      livingLight.color.setHex(theme.lightColor);
+      bedroomLight.color.setHex(theme.lightColor);
+      activeFanSpeed = theme.fanSpeed;
+      fireplaceGroup.visible = theme.hasFireplace;
+      aquariumGroup.visible = theme.hasAquarium;
     },
     getRoomLabel: (x: number, z: number) => {
       if (z < -0.5) {

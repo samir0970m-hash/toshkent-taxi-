@@ -74,6 +74,40 @@ import { buildTashkentWorld, type TashkentWorldHandle } from './tashkentWorld';
 import { buildSamarkandAndLifeWorld, type SamarkandLifeWorldHandle } from './samarkandLandmarks';
 import { buildSamarqandBuxoroWorld, type SamarqandBuxoroHandle } from './samarqandBuxoroWorld';
 import { buildXivaAndLivingCity, type XivaAndLivingCityHandle } from './xivaAndLivingCity';
+import { buildCityFacilitiesWorld, type CityFacilitiesHandle } from './cityFacilitiesWorld';
+import { buildPrisonAndAmericaWorld, type PrisonAndAmericaHandle } from './prisonAndAmericaWorld';
+import {
+  attemptPrisonEscape,
+  claimPrisonMeal,
+  createIdlePrisonState,
+  isActionBlockedWhileJailed,
+  PRISON_ZONE,
+  startArrestSequence,
+  stepPrisonState,
+  triggerCrimeState,
+  YPX_INTERSECTION_POSTS,
+  YPX_TAUNT_LINES,
+  type PrisonState,
+} from './prisonAndWorldRules';
+import {
+  CAR_WASH_PRICE,
+  CAR_WASH_ZONE,
+  FOOTBALL_ZONE,
+  GYM_ZONE,
+  HOSPITAL_ZONE,
+  computeDirtAccumulation,
+  createAmbulanceMission,
+  createIdleCarWashState,
+  createInitialFootballState,
+  evaluateTrafficViolation,
+  getSpeedLimitAt,
+  kickFootballBall,
+  stepCarWash,
+  stepFootballBall,
+  type AmbulanceMission,
+  type CarWashState,
+  type FootballBallState,
+} from './cityFacilitiesRules';
 import {
   cycleVisualFilter as nextVisualFilter,
   getVisualFilterLabelUz,
@@ -114,7 +148,15 @@ import { cycleWeatherMode, getWeatherAtmosphereProfile } from './weatherProfile'
 import {
   MultiplayerClient,
 } from './multiplayerClient';
-import type { MultiplayerPlayerView, ServerPlayerProfile } from './multiplayerRules';
+import type {
+  DirectMessage,
+  FootballNetState,
+  FriendInvite,
+  FriendRecord,
+  MultiplayerPlayerView,
+  ServerPlayerProfile,
+  VoiceSignalPayload,
+} from './multiplayerRules';
 import type {
   ActiveModal,
   ActivePassengerJob,
@@ -251,6 +293,9 @@ export interface EngineCallbacks {
   onOnlineCountChange?: (count: number) => void;
   onChatMessage?: (message: ChatMessage) => void;
   onLeaderboard?: (entries: LeaderboardEntry[]) => void;
+  onFriendState?: (payload: { friends: FriendRecord[]; invites: FriendInvite[] }) => void;
+  onDirectMessage?: (dm: DirectMessage) => void;
+  onVoiceSignal?: (sig: VoiceSignalPayload) => void;
 }
 
 // Pre-allocated scratch math helpers (zero GC inside animation loop)
@@ -426,6 +471,18 @@ export class TashkentTaxiEngine {
   private samarkandWorld!: SamarkandLifeWorldHandle;
   private expandedWorld!: SamarqandBuxoroHandle;
   private livingCity!: XivaAndLivingCityHandle;
+  private facilities!: CityFacilitiesHandle;
+  private prisonWorld!: PrisonAndAmericaHandle;
+  private prisonState: PrisonState = createIdlePrisonState();
+  private npcHitCooldown = 0;
+  private carDirt = 18;
+  private carWashState: CarWashState = createIdleCarWashState();
+  private footballState: FootballBallState = createInitialFootballState();
+  private ambulanceMission: AmbulanceMission | null = null;
+  private speedViolationCooldown = 0;
+  private shareLocationWithFriends = true;
+  private planeAudioCooldown = 0;
+  private washAudioCooldown = 0;
   private visualFilter: VisualFilterId = 'natural';
   private farmStepTimer = 0;
   private vitalsSyncTimer = 0;
@@ -711,6 +768,14 @@ export class TashkentTaxiEngine {
     this.livingCity = buildXivaAndLivingCity();
     this.scene.add(this.livingCity.group);
     this.world.colliders.push(...this.livingCity.colliders);
+
+    this.facilities = buildCityFacilitiesWorld();
+    this.scene.add(this.facilities.group);
+    this.world.colliders.push(...this.facilities.colliders);
+
+    this.prisonWorld = buildPrisonAndAmericaWorld();
+    this.scene.add(this.prisonWorld.group);
+    this.world.colliders.push(...this.prisonWorld.colliders);
 
     this.fuel = typeof save.fuel === 'number' ? Math.max(0, Math.min(100, save.fuel)) : 100;
     this.playerRig = buildVehicle(this.currentCarId, this.currentPaintId, this.textures, true);
@@ -1621,6 +1686,128 @@ export class TashkentTaxiEngine {
     this.emitHud();
   }
 
+  public toggleDayNight(): void {
+    this.timeOfDay = this.timeOfDay === 'night' ? 'day' : 'night';
+    this.audio.unlock();
+    this.audio.playSwitchClick();
+    this.applyAtmosphere();
+    this.showToast(
+      this.timeOfDay === 'night' ? 'Tun rejimi yoqildi 🌙' : 'Kunduz rejimi yoqildi ☀️',
+      this.timeOfDay === 'night' ? 'teal' : 'gold',
+    );
+    this.emitHud();
+  }
+
+  public getPlayerDisplayId(): string {
+    return this.mpClient?.getDisplayId() ?? 'UZ-000000';
+  }
+
+  public searchFriendById(displayId: string) {
+    return this.mpClient
+      ? this.mpClient.searchFriendById(displayId)
+      : Promise.resolve({ found: false, reason: 'Offline' });
+  }
+
+  public sendFriendInvite(toDisplayId: string): void {
+    this.mpClient?.sendFriendInvite(toDisplayId);
+  }
+
+  public respondFriendInvite(fromDisplayId: string, accept: boolean): void {
+    this.mpClient?.respondFriendInvite(fromDisplayId, accept);
+  }
+
+  public setShareLocationWithFriends(share: boolean): void {
+    this.shareLocationWithFriends = share;
+    this.mpClient?.setShareLocation(share);
+    this.emitHud();
+  }
+
+  public sendDirectMessage(toDisplayId: string, text: string): void {
+    this.mpClient?.sendDirectMessage(toDisplayId, text);
+  }
+
+  public sendVoiceSignal(toDisplayId: string, type: VoiceSignalPayload['type'], data?: unknown): void {
+    this.mpClient?.sendVoiceSignal(toDisplayId, type, data);
+  }
+
+  public startCarWash(): void {
+    if (this.carWashState.phase !== 'idle' && this.carWashState.phase !== 'done') return;
+    const save = this.callbacks.getSave();
+    if (save.money < CAR_WASH_PRICE) {
+      this.showToast(`Avtoyuvish uchun ${formatSom(CAR_WASH_PRICE)} kerak`, 'warn');
+      return;
+    }
+    this.callbacks.onSaveUpdate((prev) => ({
+      ...prev,
+      money: Math.max(0, prev.money - CAR_WASH_PRICE),
+    }));
+    this.carWashState = {
+      phase: 'spraying',
+      progress: 0,
+      phaseLabel: 'Suv purkalmoqda...',
+      paid: true,
+    };
+    this.audio.unlock();
+    this.audio.playCarWashSpray();
+    this.showToast('Avtomatik yuvish boshlandi (-25 000 so‘m)', 'teal');
+    this.emitHud();
+  }
+
+  public kickFootball(power = 18): void {
+    const px = this.playerMode === 'on_foot' ? this.footX : this.px;
+    const pz = this.playerMode === 'on_foot' ? this.footZ : this.pz;
+    const bx = FOOTBALL_ZONE.x + this.footballState.x;
+    const bz = FOOTBALL_ZONE.z + this.footballState.z;
+    const dirX = bx - px || Math.sin(this.heading);
+    const dirZ = bz - pz || Math.cos(this.heading);
+    this.footballState = kickFootballBall(this.footballState, dirX, dirZ, power, 0.24);
+    this.mpClient?.emitFootballKick(this.footballState.x, this.footballState.z, dirX, dirZ, power, 0.24);
+    this.audio.unlock();
+    this.audio.playFootballKick();
+    this.spawnBurst(bx, 0.7, bz, 10, _cWhite, 4.2);
+  }
+
+  public startAmbulanceMission(): void {
+    const mission = createAmbulanceMission(Math.floor(this.elapsed * 10 + Math.random() * 100));
+    this.ambulanceMission = mission;
+    this.setCustomGps({ x: mission.pickupX, z: mission.pickupZ, label: `103 Bemor: ${mission.pickupLabel}` });
+    this.audio.unlock();
+    this.audio.playAmbulanceChime();
+    this.showToast(`Tez yordam: ${mission.patientName} (${mission.pickupLabel})`, 'warn');
+    this.emitHud();
+  }
+
+  public interactHospital(): void {
+    this.callbacks.onSaveUpdate((prev) => ({
+      ...prev,
+      health: 100,
+      energy: Math.min(100, (prev.energy ?? 80) + 25),
+    }));
+    this.audio.unlock();
+    this.audio.playHealChime();
+    this.pushFloatingText('+100% SOG‘LIQ', 'hp');
+    if (!this.ambulanceMission) {
+      this.startAmbulanceMission();
+    } else {
+      this.showToast('Shifokor ko‘rigidan o‘tdingiz!', 'teal');
+    }
+    this.emitHud();
+  }
+
+  public workoutAtGym(): void {
+    this.callbacks.onSaveUpdate((prev) => ({
+      ...prev,
+      xp: (prev.xp ?? 0) + 35,
+      health: Math.min(100, (prev.health ?? 80) + 12),
+      energy: Math.max(10, (prev.energy ?? 80) - 8),
+    }));
+    this.audio.unlock();
+    this.audio.playConfettiPop();
+    this.pushFloatingText('+35 XP · KUCH+', 'score');
+    this.showToast('Sport zalida mashq qilindi! +35 XP', 'gold');
+    this.emitHud();
+  }
+
   public applyVisualTuning(tuning: CarVisualTuning): void {
     this.playerRig.applyVisualTuning?.(tuning);
     this.triggerUpgradeEffect();
@@ -2004,6 +2191,71 @@ export class TashkentTaxiEngine {
     );
   }
 
+  public routeToLifeLocation(kind: 'bank' | 'cafe' | 'clothing' | 'pharmacy'): void {
+    const loc = LIFE_LOCATIONS[kind];
+    if (!loc) return;
+    if (this.isInAnyInterior()) {
+      this.exitInterior();
+    }
+    const labels: Record<'bank' | 'cafe' | 'clothing' | 'pharmacy', string> = {
+      bank: 'Kapitalbank',
+      cafe: 'Milliy Kafe',
+      clothing: 'Moda Butik',
+      pharmacy: 'Apteka 24/7',
+    };
+    this.setCustomGps({ x: loc.x, z: loc.z, label: labels[kind] });
+    this.audio.unlock();
+    this.audio.playSwitchClick();
+    this.showToast(`GPS: ${labels[kind]} belgilandi! Mashinada boring va [E] bilan kiring.`, 'teal');
+    this.emitHud();
+  }
+
+  public triggerCrime(severity: 'minor' | 'serious', label: string, npcHitPos?: { x: number; z: number }): void {
+    if (isActionBlockedWhileJailed(this.prisonState.stage)) return;
+    this.prisonState = triggerCrimeState(this.prisonState, severity, label);
+    this.audio.unlock();
+    this.audio.playFineAlert();
+    if (npcHitPos) {
+      this.prisonWorld.triggerNpcKnockdown(npcHitPos.x, npcHitPos.z);
+      this.audio.playAmbulanceChime();
+      this.showToast('Odam yiqildi! Shifokor kelmoqda · Politsiya quvyapti!', 'warn');
+    } else {
+      const line = YPX_TAUNT_LINES[Math.floor(Math.random() * YPX_TAUNT_LINES.length)];
+      this.showToast(line, 'warn');
+    }
+    this.emitHud();
+  }
+
+  public claimDailyPrisonMeal(): void {
+    const res = claimPrisonMeal(this.prisonState);
+    if (!res.ok) {
+      if (res.reason) this.showToast(res.reason, 'warn');
+      return;
+    }
+    this.prisonState = res.next;
+    this.callbacks.onSaveUpdate((prev) => ({
+      ...prev,
+      hunger: Math.min(100, (prev.hunger ?? 60) + 40),
+      health: Math.min(100, (prev.health ?? 70) + 25),
+    }));
+    this.audio.playPickupChime();
+    this.pushFloatingText('+40% Ochlik · Kunlik ovqat', 'hp');
+    this.showToast('Qamoqxona kunlik ovqati berildi!', 'teal');
+    this.emitHud();
+  }
+
+  public attemptPrisonEscapeAction(): void {
+    if (this.prisonState.stage !== 'jailed') return;
+    this.prisonState = attemptPrisonEscape(this.prisonState);
+    this.audio.playWarningBeep();
+    this.showToast('Qochishga urinish! Qo‘riqchilar yugurmoqda (+20s jazo)!', 'warn');
+    this.emitHud();
+  }
+
+  public isPlayerJailed(): boolean {
+    return isActionBlockedWhileJailed(this.prisonState.stage);
+  }
+
   public triggerBankAlert(active = true): void {
     this.bankAlert = active;
     this.bankAlertTimer = active ? 4.5 : 0;
@@ -2266,10 +2518,10 @@ export class TashkentTaxiEngine {
 
   private initMultiplayer(): void {
     this.mpClient = new MultiplayerClient({
-      onInit: ({ profile, players, count }) => {
+      onInit: ({ players, count }) => {
         this.onlineCount = Math.max(1, count);
         this.callbacks.onOnlineCountChange?.(this.onlineCount);
-        this.callbacks.onMultiplayerProfile?.(profile);
+        // Do NOT overwrite local saved money/bank on socket join/reconnect!
         for (const p of players) {
           if (p.playerId !== this.mpClient.getPlayerId()) {
             this.upsertRemotePlayer(p);
@@ -2309,13 +2561,39 @@ export class TashkentTaxiEngine {
       onLeaderboard: (entries) => {
         this.callbacks.onLeaderboard?.(entries);
       },
+      onFriendState: (payload) => {
+        this.callbacks.onFriendState?.(payload);
+      },
+      onDirectMessage: (dm) => {
+        this.callbacks.onDirectMessage?.(dm);
+      },
+      onVoiceSignal: (sig) => {
+        this.callbacks.onVoiceSignal?.(sig);
+      },
+      onFootballSync: (net: FootballNetState) => {
+        this.footballState = {
+          ...this.footballState,
+          x: net.x,
+          y: net.y,
+          z: net.z,
+          vx: net.vx,
+          vy: net.vy,
+          vz: net.vz,
+          scoreBlue: net.scoreBlue,
+          scoreRed: net.scoreRed,
+          lastScorer: net.lastScorer,
+        };
+      },
     });
+    const curSave = this.callbacks.getSave();
     this.mpClient.connect({
       mode: this.playerMode,
-      outfit: this.callbacks.getSave().activeOutfit ?? 'classic_dark',
+      outfit: curSave.activeOutfit ?? 'classic_dark',
       carId: this.currentCarId,
       x: this.px,
       z: this.pz,
+      money: curSave.money,
+      bankBalance: curSave.bankBalance ?? 0,
     });
   }
 
@@ -2517,6 +2795,7 @@ export class TashkentTaxiEngine {
     this.audio.playDoorCreak();
     const h = HOUSES.find((item) => item.id === houseId);
     this.activeHouseId = houseId;
+    this.houseInterior.setHouseTheme(houseId);
     this.activeShopId = null;
     this.playerMode = 'in_house';
     this.mirrorOrbit = false;
@@ -3333,6 +3612,26 @@ export class TashkentTaxiEngine {
     if (BUS_STOPS.some((s) => Math.hypot(ax - s.x, az - s.z) < 12)) {
       this.audio.playUiClick();
       this.callbacks.onServiceOpen?.('bus');
+      return;
+    }
+    if (Math.hypot(ax - CAR_WASH_ZONE.x, az - CAR_WASH_ZONE.z) < CAR_WASH_ZONE.interactRadius) {
+      this.startCarWash();
+      return;
+    }
+    if (Math.hypot(ax - HOSPITAL_ZONE.x, az - HOSPITAL_ZONE.z) < HOSPITAL_ZONE.interactRadius) {
+      this.interactHospital();
+      return;
+    }
+    if (Math.hypot(ax - GYM_ZONE.x, az - GYM_ZONE.z) < GYM_ZONE.interactRadius) {
+      this.workoutAtGym();
+      return;
+    }
+    if (Math.hypot(ax - FOOTBALL_ZONE.x, az - FOOTBALL_ZONE.z) < FOOTBALL_ZONE.interactRadius) {
+      this.kickFootball(20);
+      return;
+    }
+    if (YPX_INTERSECTION_POSTS.some((p) => Math.hypot(ax - p.x, az - p.z) < 12)) {
+      this.triggerCrime('minor', 'YPX xodimiga so‘kinish / hurmatsizlik');
       return;
     }
     // Check hidden 3D treasure chests across Toshkent, Samarqand, and Buxoro
@@ -4157,6 +4456,171 @@ export class TashkentTaxiEngine {
     if (this.photoFlash > 0) {
       this.photoFlash = Math.max(0, this.photoFlash - dt * 2.4);
     }
+
+    // Update AquaLux Car Wash, Airport Jet & Runway, Hospital/Ambulances, Gym, Football & Traffic Signs
+    if (this.carWashState.phase !== 'idle' && this.carWashState.phase !== 'done') {
+      const washRes = stepCarWash(this.carWashState, dt);
+      this.carWashState = washRes.next;
+      this.washAudioCooldown -= dt;
+      if (this.washAudioCooldown <= 0) {
+        this.washAudioCooldown = 1.1;
+        this.audio.playCarWashSpray();
+      }
+      if (washRes.finishedNow) {
+        this.carDirt = 0;
+        this.spawnBurst(CAR_WASH_ZONE.x, 2.2, CAR_WASH_ZONE.z, 24, _cTeal, 5.5);
+        this.pushFloatingText('TOZA & YARQIRAGAN!', 'score');
+        this.showToast('Mashinangiz yarqirab tozalandi! ✨', 'teal');
+        this.carWashState = createIdleCarWashState();
+      }
+    } else if (this.playerMode === 'driving') {
+      const speedKmh = Math.abs(this.speed) * 3.6;
+      this.carDirt = computeDirtAccumulation(this.carDirt, speedKmh, this.weather === 'rain', dt);
+      if (this.speedViolationCooldown > 0) this.speedViolationCooldown -= dt;
+      const limit = getSpeedLimitAt(this.px, this.pz);
+      const viol = evaluateTrafficViolation(speedKmh, limit, this.speedViolationCooldown);
+      if (viol.violation) {
+        this.speedViolationCooldown = 14;
+        this.fineFlash = 1.0;
+        this.callbacks.onSaveUpdate((prev) => ({
+          ...prev,
+          money: Math.max(0, prev.money - viol.fine),
+          finesCount: (prev.finesCount ?? 0) + 1,
+        }));
+        this.showToast(`Tezlik oshirildi (+${viol.excessKmh} km/soat): -${formatSom(viol.fine)}`, 'warn');
+        this.audio.playWarningBeep?.();
+      }
+    }
+
+    // Step ambulance emergency mission checkpoints
+    if (this.ambulanceMission) {
+      const tx = this.ambulanceMission.stage === 'to_patient' ? this.ambulanceMission.pickupX : this.ambulanceMission.dropoffX;
+      const tz = this.ambulanceMission.stage === 'to_patient' ? this.ambulanceMission.pickupZ : this.ambulanceMission.dropoffZ;
+      if (Math.hypot(this.px - tx, this.pz - tz) < 16) {
+        if (this.ambulanceMission.stage === 'to_patient') {
+          this.ambulanceMission.stage = 'to_hospital';
+          this.setCustomGps({ x: this.ambulanceMission.dropoffX, z: this.ambulanceMission.dropoffZ, label: 'Shifoxona (103) Qabulxona' });
+          this.audio.playAmbulanceChime();
+          this.showToast(`Bemor ${this.ambulanceMission.patientName} mashinada! Kasalxonaga olib boring`, 'teal');
+        } else {
+          const rew = this.ambulanceMission.reward;
+          this.callbacks.onSaveUpdate((prev) => ({
+            ...prev,
+            money: prev.money + rew,
+            xp: (prev.xp ?? 0) + 90,
+          }));
+          this.ambulanceMission = null;
+          this.setCustomGps(null);
+          this.confettiId += 1;
+          this.audio.playGoalCheer();
+          this.pushFloatingText(`+${formatSom(rew)}`, 'money');
+          this.showToast(`Bemor xavfsiz yetkazildi! +${formatSom(rew)}`, 'gold');
+        }
+      }
+    }
+
+    // Step football ball physics + detect proximity kick & goal
+    const ballRes = stepFootballBall(this.footballState, dt);
+    this.footballState = ballRes.next;
+    if (ballRes.scoredTeam) {
+      this.confettiId += 1;
+      this.audio.playGoalCheer();
+      this.mpClient?.emitFootballGoal(ballRes.scoredTeam);
+      this.callbacks.onSaveUpdate((prev) => ({ ...prev, xp: (prev.xp ?? 0) + 60 }));
+      this.pushFloatingText(ballRes.scoredTeam === 'blue' ? 'GOOOL! KO‘K!' : 'GOOOL! QIZIL!', 'score');
+      this.showToast(`GOOOL! Hisob: ${this.footballState.scoreBlue} : ${this.footballState.scoreRed}`, 'gold');
+    }
+    this.facilities.update(dt, this.elapsed, this.timeOfDay, this.carWashState.phase, this.footballState);
+    if (this.planeAudioCooldown > 0) this.planeAudioCooldown -= dt;
+    else {
+      const planeDist = this.facilities.getPlaneDistanceTo(this.px, this.pz);
+      if (planeDist < 120) {
+        this.planeAudioCooldown = 5.5;
+        this.audio.playAirplanePass(Math.max(0.01, (1 - planeDist / 120) * 0.055));
+      }
+    }
+
+    // === Crime, Cartoon Knockdown, Arrest, Transport & Prison Loop ===
+    if (this.npcHitCooldown > 0) this.npcHitCooldown -= dt;
+    if (
+      this.playerMode === 'driving' &&
+      Math.abs(this.speed) > 4.5 &&
+      this.npcHitCooldown <= 0 &&
+      this.prisonState.stage === 'none'
+    ) {
+      const hitSlot = this.waitingSlots.find(
+        (s) => s.actor.group.visible && Math.hypot(this.px - s.actor.group.position.x, this.pz - s.actor.group.position.z) < 2.9,
+      );
+      if (hitSlot) {
+        this.npcHitCooldown = 6;
+        this.triggerCrime('serious', 'Piyodani urib yuborish', {
+          x: hitSlot.actor.group.position.x,
+          z: hitSlot.actor.group.position.z,
+        });
+      }
+    }
+
+    if (this.prisonState.stage === 'wanted') {
+      this.prisonState.stageTimer += dt;
+      // Arrest once wanted timer catches up or player is right beside a YPX post/police unit
+      const nearPolice =
+        YPX_INTERSECTION_POSTS.some((p) => Math.hypot(this.px - p.x, this.pz - p.z) < 12) ||
+        this.policeUnits.some((u) => Math.hypot(this.px - u.x, this.pz - u.z) < 14);
+      if (this.prisonState.stageTimer > 7.5 || (this.prisonState.stageTimer > 1.8 && nearPolice)) {
+        this.prisonState = startArrestSequence(this.prisonState);
+        this.speed = 0;
+        this.audio.playHandcuffClick();
+        this.pushFloatingText('SHIQ! Kishanlandi!', 'warn');
+        this.showToast('Politsiya sizni qo‘lga oldi! Kishanlandi!', 'warn');
+      }
+    } else if (this.prisonState.stage !== 'none') {
+      const pRes = stepPrisonState(this.prisonState, dt);
+      this.prisonState = pRes.next;
+      if (pRes.enteredTransport) {
+        this.showToast('Politsiya mashinasi Qamoqxonaga yo‘l oldi...', 'warn');
+      }
+      if (this.prisonState.stage === 'transporting') {
+        const t = Math.min(1, this.prisonState.stageTimer / 5.2);
+        this.px = THREE.MathUtils.lerp(this.px, PRISON_ZONE.gateX, t * dt * 2.5);
+        this.pz = THREE.MathUtils.lerp(this.pz, PRISON_ZONE.gateZ - 6, t * dt * 2.5);
+        this.speed = 0;
+      }
+      if (pRes.enteredEscort) {
+        const cell = PRISON_ZONE.cellPositions[this.prisonState.cellIndex];
+        this.px = cell.x;
+        this.pz = cell.z;
+        this.footX = cell.x;
+        this.footZ = cell.z;
+        this.playerMode = 'on_foot';
+        this.audio.playCellDoorClang();
+        this.showToast('Qo‘riqchi sizni kameraga olib kirdi...', 'warn');
+      }
+      if (pRes.enteredJail) {
+        this.audio.playCellDoorClang();
+        this.pushFloatingText('Kamera yopildi!', 'warn');
+      }
+      if (pRes.releasedNow) {
+        this.px = PRISON_ZONE.spawnOutX;
+        this.pz = PRISON_ZONE.spawnOutZ;
+        this.footX = PRISON_ZONE.spawnOutX;
+        this.footZ = PRISON_ZONE.spawnOutZ - 4;
+        this.playerMode = 'driving';
+        this.audio.playReleaseChime();
+        this.confettiId += 1;
+        this.pushFloatingText('Ozodlik!', 'score');
+        this.showToast('Jazo muddati tugadi — ozod qilindingiz!', 'teal');
+      }
+    }
+
+    const cellDoorOpen = this.prisonState.stage === 'escorting' || this.prisonState.stage === 'released';
+    this.prisonWorld.update(
+      dt,
+      this.elapsed,
+      this.timeOfDay,
+      this.prisonState.cellIndex,
+      cellDoorOpen,
+      this.prisonState.escapeAlert,
+    );
 
     // Update Bus Stops, School Teacher NPC, Salon & Animated City Bus
     const busDur = 2.6;
@@ -5743,6 +6207,46 @@ export class TashkentTaxiEngine {
             sublabel: 'Shahar bo‘ylab tez sayohat',
             id: hitStop.id,
           };
+        } else if (Math.hypot(ax - CAR_WASH_ZONE.x, az - CAR_WASH_ZONE.z) < CAR_WASH_ZONE.interactRadius) {
+          this.nearbyLandmark = null;
+          nearbyAction = {
+            type: 'car_wash',
+            label: 'AquaLux Avtomobil Yuvish',
+            sublabel: `${formatSom(CAR_WASH_PRICE)} · Tozalik ${Math.round(100 - this.carDirt)}%`,
+            id: 'car_wash',
+          };
+        } else if (Math.hypot(ax - HOSPITAL_ZONE.x, az - HOSPITAL_ZONE.z) < HOSPITAL_ZONE.interactRadius) {
+          this.nearbyLandmark = null;
+          nearbyAction = {
+            type: 'hospital',
+            label: 'Shifoxona (103) · Davolanish',
+            sublabel: 'Sog‘liq + Tez yordam missiyasi',
+            id: 'hospital',
+          };
+        } else if (Math.hypot(ax - GYM_ZONE.x, az - GYM_ZONE.z) < GYM_ZONE.interactRadius) {
+          this.nearbyLandmark = null;
+          nearbyAction = {
+            type: 'gym',
+            label: 'Champion Sport Zali',
+            sublabel: 'Mashq qilish · +35 XP',
+            id: 'gym',
+          };
+        } else if (Math.hypot(ax - FOOTBALL_ZONE.x, az - FOOTBALL_ZONE.z) < FOOTBALL_ZONE.interactRadius) {
+          this.nearbyLandmark = null;
+          nearbyAction = {
+            type: 'football_kick',
+            label: 'To‘pni tepish [E]',
+            sublabel: `Hisob: ${this.footballState.scoreBlue} : ${this.footballState.scoreRed}`,
+            id: 'football',
+          };
+        } else if (YPX_INTERSECTION_POSTS.some((p) => Math.hypot(ax - p.x, az - p.z) < 12)) {
+          this.nearbyLandmark = null;
+          nearbyAction = {
+            type: 'ypx_officer',
+            label: 'YPX · Gap qaytarish / so‘kinish',
+            sublabel: 'Diqqat: Politsiya qo‘lga olishi mumkin!',
+            id: 'ypx_officer',
+          };
         } else {
           const openedSet = new Set(save.openedTreasures ?? []);
           const hitChest = TREASURE_CHESTS.find((c) => !openedSet.has(c.id) && Math.hypot(ax - c.x, az - c.z) < 10);
@@ -5909,6 +6413,30 @@ export class TashkentTaxiEngine {
       bookGlowId: this.bookGlowId,
       diplomaBurstId: this.diplomaBurstId,
       visualFilter: this.visualFilter,
+      carDirt: Math.round(this.carDirt),
+      carWashPhase: this.carWashState.phase,
+      carWashProgress: this.carWashState.progress,
+      footballScoreBlue: this.footballState.scoreBlue,
+      footballScoreRed: this.footballState.scoreRed,
+      playerDisplayId: this.getPlayerDisplayId(),
+      playerX: this.playerMode === 'on_foot' ? this.footX : this.px,
+      playerZ: this.playerMode === 'on_foot' ? this.footZ : this.pz,
+      playerHeading: this.heading,
+      speedLimitKmh: getSpeedLimitAt(this.px, this.pz),
+      ambulanceActive: Boolean(this.ambulanceMission),
+      ambulanceTargetLabel: this.ambulanceMission
+        ? this.ambulanceMission.stage === 'to_patient'
+          ? `Bemor: ${this.ambulanceMission.pickupLabel}`
+          : 'Shifoxona (103)'
+        : '',
+      shareLocationWithFriends: this.shareLocationWithFriends,
+      jailStage: this.prisonState.stage,
+      jailSeverity: this.prisonState.severity,
+      jailCrimeLabel: this.prisonState.crimeLabel,
+      jailRemainingSec: this.prisonState.jailRemainingSec,
+      jailMealCooldownSec: this.prisonState.mealCooldownSec,
+      jailMealsClaimed: this.prisonState.mealsClaimed,
+      jailEscapeAlert: this.prisonState.escapeAlert,
     });
   }
 
@@ -5934,6 +6462,8 @@ export class TashkentTaxiEngine {
     }
 
     this.audio.dispose();
+    this.facilities?.dispose();
+    this.prisonWorld?.dispose();
     this.riggedChar?.dispose();
     this.playerRig.dispose();
     for (const tc of this.traffic) tc.rig.dispose();

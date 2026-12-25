@@ -29,6 +29,9 @@ export function createDefaultFarmPlots(): FarmPlotState[] {
     crop: id % 2 === 0 ? 'paxta' : 'bugdoy',
     progress: id < 2 ? 0.45 : id === 2 ? 1 : 0,
     watered: id < 2,
+    waterCount: id < 2 ? 1 : id === 2 ? 3 : 0,
+    waterCooldown: 0,
+    moisture: id < 2 ? 78 : id === 2 ? 85 : 50,
   }));
 }
 
@@ -44,6 +47,9 @@ export function getLevelFromXp(xp: number): { level: number; intoLevel: number; 
   };
 }
 
+export const REQUIRED_WATERINGS = 3;
+export const WATER_COOLDOWN_SEC = 5;
+
 export function stepFarmPlots(plots: FarmPlotState[], dt: number, season: SeasonId): { plots: FarmPlotState[]; changed: boolean } {
   const safeDt = Math.max(0, Math.min(5, dt));
   const seasonMult = SEASON_SPECS[season]?.farmMultiplier ?? 1;
@@ -52,23 +58,33 @@ export function stepFarmPlots(plots: FarmPlotState[], dt: number, season: Season
   const next = plots.map((plot) => {
     if (plot.stage !== 'seed' && plot.stage !== 'sprout') return plot;
     const spec = CROP_SPECS[plot.crop];
-    const waterMult = plot.watered ? 1.55 : 0.6;
+    const currentMoisture = typeof plot.moisture === 'number' ? plot.moisture : (plot.watered ? 80 : 35);
+    const nextMoisture = Math.max(0, currentMoisture - safeDt * 1.45);
+    const waterCount = typeof plot.waterCount === 'number' ? plot.waterCount : (plot.watered ? 1 : 0);
+    const nextCooldown = Math.max(0, (plot.waterCooldown ?? 0) - safeDt);
+    const isDry = nextMoisture < 28;
+    const waterMult = plot.watered && !isDry ? 1.55 : isDry ? 0.35 : 0.6;
     const delta = spec.growthRate * waterMult * seasonMult * safeDt;
     let progress = plot.progress + delta;
     let stage: CropStage = plot.stage;
-    let watered = plot.watered;
+    let watered = plot.watered && nextMoisture > 22;
 
     if (progress >= 1) {
-      const idx = STAGE_ORDER.indexOf(stage);
-      if (idx >= 0 && idx < STAGE_ORDER.length - 1) {
-        stage = STAGE_ORDER[idx + 1];
-        progress = stage === 'ripe' ? 1 : 0;
+      if (stage === 'seed') {
+        stage = 'sprout';
+        progress = 0;
         watered = false;
-      } else {
+        changed = true;
+      } else if (stage === 'sprout' && waterCount >= REQUIRED_WATERINGS) {
+        stage = 'ripe';
         progress = 1;
+        watered = false;
+        changed = true;
+      } else {
+        // Hold just below ripe until watered 3 times!
+        progress = 0.94;
       }
-      changed = true;
-    } else if (delta > 0) {
+    } else if (delta > 0 || Math.abs(nextMoisture - currentMoisture) > 0.01 || nextCooldown !== (plot.waterCooldown ?? 0)) {
       changed = true;
     }
 
@@ -77,6 +93,9 @@ export function stepFarmPlots(plots: FarmPlotState[], dt: number, season: Season
       stage,
       progress: Math.min(1, progress),
       watered,
+      waterCount,
+      waterCooldown: nextCooldown,
+      moisture: nextMoisture,
     };
   });
 
@@ -90,7 +109,15 @@ export function plowFarmPlot(save: SaveState, plotId: number): { ok: boolean; re
   const plot = plots[idx];
   if (plot.stage !== 'empty') return { ok: false, reason: 'Bu yer allaqachon tayyor', save };
   const nextPlots = [...plots];
-  nextPlots[idx] = { ...plot, stage: 'plowed', progress: 0, watered: false };
+  nextPlots[idx] = {
+    ...plot,
+    stage: 'plowed',
+    progress: 0,
+    watered: false,
+    waterCount: 0,
+    waterCooldown: 0,
+    moisture: 45,
+  };
   return {
     ok: true,
     save: {
@@ -115,7 +142,16 @@ export function plantFarmPlot(
   const spec = CROP_SPECS[crop];
   if (save.money < spec.seedCost) return { ok: false, reason: 'Urug‘ uchun pul yetarli emas', save };
   const nextPlots = [...plots];
-  nextPlots[idx] = { ...plot, stage: 'seed', crop, progress: 0, watered: false };
+  nextPlots[idx] = {
+    ...plot,
+    stage: 'seed',
+    crop,
+    progress: 0,
+    watered: false,
+    waterCount: 0,
+    waterCooldown: 0,
+    moisture: 40,
+  };
   return {
     ok: true,
     save: {
@@ -136,9 +172,25 @@ export function waterFarmPlot(save: SaveState, plotId: number): { ok: boolean; r
   if (plot.stage !== 'seed' && plot.stage !== 'sprout') {
     return { ok: false, reason: 'Faqat ekilgan ekinni sug‘orish mumkin', save };
   }
-  if (plot.watered) return { ok: false, reason: 'Bu yer sug‘orilgan', save };
+  const waterCount = plot.waterCount ?? 0;
+  if ((plot.waterCooldown ?? 0) > 0.2) {
+    return { ok: false, reason: `Sug‘orish uchun ${Math.ceil(plot.waterCooldown ?? 0)}s kuting`, save };
+  }
+  const nextWaterCount = Math.min(REQUIRED_WATERINGS, waterCount + 1);
+  const nextProgress = Math.min(1, plot.progress + 0.34);
+  const becomesSprout = plot.stage === 'seed' && (nextWaterCount >= 1 || nextProgress >= 0.9);
+  const becomesRipe = nextWaterCount >= REQUIRED_WATERINGS && (plot.stage === 'sprout' || becomesSprout) && nextProgress >= 0.85;
+  const nextStage: CropStage = becomesRipe ? 'ripe' : becomesSprout ? 'sprout' : plot.stage;
   const nextPlots = [...plots];
-  nextPlots[idx] = { ...plot, watered: true, progress: Math.min(0.99, plot.progress + 0.14) };
+  nextPlots[idx] = {
+    ...plot,
+    stage: nextStage,
+    watered: true,
+    waterCount: nextWaterCount,
+    waterCooldown: nextStage === 'ripe' ? 0 : WATER_COOLDOWN_SEC,
+    moisture: 100,
+    progress: nextStage === 'ripe' ? 1 : nextProgress,
+  };
   return {
     ok: true,
     save: {
