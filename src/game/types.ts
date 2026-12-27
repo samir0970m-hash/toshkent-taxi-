@@ -28,7 +28,8 @@ export type ActiveModal =
   | 'school'
   | 'profile'
   | 'yandex'
-  | 'smartphone';
+  | 'smartphone'
+  | 'airport';
 export type TimeOfDay = 'sunrise' | 'day' | 'sunset' | 'night';
 export type SeasonId = 'spring' | 'summer' | 'autumn' | 'winter';
 export type WeatherMode = 'clear' | 'rain' | 'snow';
@@ -43,13 +44,25 @@ export type PlayerMode =
   | 'in_clothing'
   | 'in_pharmacy';
 
-export type RimStyleId = 'classic' | 'sport' | 'gold' | 'black';
+export type RimStyleId = 'classic' | 'sport' | 'gold' | 'black' | 'chrome' | 'bronze' | 'carbon';
 export type SpoilerStyleId = 'none' | 'lip' | 'gt' | 'aero';
 export type BumperStyleId = 'stock' | 'sport';
 export type HeadlightStyleId = 'warm' | 'xenon' | 'amber';
 export type WindowTintId = 'light' | 'dark' | 'black';
 export type InteriorStyleId = 'dark' | 'beige' | 'red' | 'blue';
-export type UnderglowStyleId = 'none' | 'cyan' | 'purple' | 'emerald' | 'red' | 'gold' | 'rainbow';
+export type UnderglowStyleId =
+  | 'none'
+  | 'cyan'
+  | 'purple'
+  | 'emerald'
+  | 'red'
+  | 'gold'
+  | 'pink'
+  | 'orange'
+  | 'ice'
+  | 'blue'
+  | 'white'
+  | 'rainbow';
 
 export interface CarVisualTuning {
   rims: RimStyleId;
@@ -281,7 +294,7 @@ export interface AuctionLot {
   accent: string;
 }
 
-export type FastTravelCityId = 'toshkent' | 'samarqand' | 'buxoro' | 'fargona' | 'xiva' | 'amerika';
+export type FastTravelCityId = 'toshkent' | 'samarqand' | 'buxoro' | 'fargona' | 'xiva' | 'amerika' | 'ispania' | 'dubai';
 export type VisualFilterId = 'natural' | 'cinema' | 'neon';
 
 export type InstrumentId = 'dutor' | 'doira' | 'piano' | 'guitar';
@@ -325,9 +338,32 @@ export type CarId =
   | 'malibu2'
   | 'tracker'
   | 'kiak5'
-  | 'gelik';
+  | 'gelik'
+  | 'mini_cooper'
+  | 'charger_srt'
+  | 'porsche_911'
+  | 'gtr_r35'
+  | 'bugatti_chiron'
+  | 'skyline_r34'
+  | 'supra_mk4'
+  | 'ranger_raptor'
+  | 'bmw_m5'
+  | 'cybertruck';
 
-export type CarPaintId = 'white' | 'silver' | 'bronze' | 'blue' | 'black' | 'yellow' | 'red';
+export type CarPaintId =
+  | 'white'
+  | 'silver'
+  | 'bronze'
+  | 'blue'
+  | 'black'
+  | 'yellow'
+  | 'red'
+  | 'green'
+  | 'burgundy'
+  | 'purple'
+  | 'slate'
+  | 'navy'
+  | 'copper';
 
 export type UpgradeKey = 'engine' | 'topSpeed' | 'handling';
 
@@ -383,7 +419,13 @@ export type HouseId =
   | 'samarqand_darvoza_hovli'
   | 'xalqaro_biznes_loft'
   | 'nest_one_penthouse'
-  | 'hilton_villa';
+  | 'hilton_villa'
+  | 'park_cottage'
+  | 'park_villa'
+  | 'madrid_casa'
+  | 'barcelona_villa'
+  | 'dubai_marina_penthouse'
+  | 'palm_jumeirah_villa';
 
 export interface HouseSpec {
   id: HouseId;
@@ -618,7 +660,9 @@ export interface HudSnapshot {
       | 'football_kick'
       | 'ambulance'
       | 'ypx_officer'
-      | 'prison_gate';
+      | 'prison_gate'
+      | 'auto_repair'
+      | 'airport';
     label: string;
     sublabel: string;
     id: string;
@@ -695,6 +739,20 @@ export interface HudSnapshot {
   jailMealCooldownSec: number;
   jailMealsClaimed: number;
   jailEscapeAlert: boolean;
+  carDamagePct: number;
+  carRepairPhase: string;
+  carRepairProgress: number;
+  carRepairCost: number;
+  flightPhase: string;
+  flightCode: string;
+  flightOrigin: string;
+  flightDestination: string;
+  flightProgress: number;
+  flightAltitudeM: number;
+  flightSpeedKmh: number;
+  flightCabinView: 'aisle' | 'window_left' | 'window_right';
+  rainLevel: number;
+  snowLevel: number;
 }
 
 export type BusStopId = 'home' | 'work' | 'market' | 'school' | 'salon' | 'samarkand';

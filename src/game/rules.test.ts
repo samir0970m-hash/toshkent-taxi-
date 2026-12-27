@@ -76,14 +76,17 @@ test('default save starts player in Daewoo Matiz with starter cash', () => {
 });
 
 test('purchaseCar deducts funds, unlocks car, and switches active car', () => {
-  const initial = { ...createDefaultSave(), money: 600000 };
+  const sparkPrice = CAR_MAP.spark.price;
+  const leftover = 150000;
+  const initial = { ...createDefaultSave(), money: sparkPrice + leftover };
+  assert.ok(CAR_MAP.cobalt.price > initial.money);
   const tooExpensive = purchaseCar(initial, 'cobalt');
   assert.equal(tooExpensive.ok, false);
   assert.equal(tooExpensive.save.activeCar, 'matiz');
 
   const bought = purchaseCar(initial, 'spark');
   assert.equal(bought.ok, true);
-  assert.equal(bought.save.money, 150000);
+  assert.equal(bought.save.money, leftover);
   assert.equal(bought.save.activeCar, 'spark');
   assert.ok(bought.save.ownedCars.includes('spark'));
 });
@@ -173,7 +176,7 @@ test('traffic lights alternate EW and NS safely and red-light fines deduct cash'
 });
 
 test('outer mountain terrain rises above city basin', () => {
-  assert.ok(groundHeightAt(-850, -850) > 35);
+  assert.ok(groundHeightAt(-1950, -1750) > 35);
   assert.ok(groundHeightAt(1000, 180) > 20);
 });
 
@@ -235,10 +238,10 @@ test('purchaseUpgrade deducts funds, validates ownership, enforces max level, an
   assert.equal(purchaseUpgrade(broke, 'matiz', 'topSpeed').ok, false);
 });
 
-test('enlarged catalog includes Mercedes-Benz G63 AMG and 10 buyable houses', () => {
-  assert.equal(HOUSES.length, 10);
+test('enlarged catalog includes Mercedes-Benz G63 AMG and 16 buyable houses', () => {
+  assert.equal(HOUSES.length, 16);
   assert.ok(CAR_MAP.gelik);
-  const rich = { ...createDefaultSave(), money: 65000000 };
+  const rich = { ...createDefaultSave(), money: CAR_MAP.gelik.price + 65000000 };
   const boughtGelik = purchaseCar(rich, 'gelik');
   assert.equal(boughtGelik.ok, true);
   assert.equal(boughtGelik.save.activeCar, 'gelik');
@@ -249,9 +252,9 @@ test('enlarged catalog includes Mercedes-Benz G63 AMG and 10 buyable houses', ()
   assert.ok(boughtHilton.save.ownedHouses.includes('hilton_villa'));
 });
 
-test('all 13 attached car photos exist on disk in public/assets/aistudio', () => {
+test('all 32 attached car photos exist on disk in public/assets/aistudio', () => {
   const allPhotos = Object.values(CAR_PHOTO_GALLERY).flatMap((list) => list ?? []);
-  assert.equal(allPhotos.length, 13);
+  assert.equal(allPhotos.length, 32);
   for (const item of allPhotos) {
     assert.ok(item.src.startsWith('/assets/aistudio/'));
     const diskPath = path.join(process.cwd(), 'public', item.src);
@@ -424,7 +427,7 @@ test('AI NPC roster has unique valid characters and luxury villa IDs are complet
     assert.equal(getAiNpcById(npc.id)?.id, npc.id);
   }
   assert.equal(getAiNpcById('missing_npc'), undefined);
-  assert.equal(HOUSES.length, 10);
+  assert.equal(HOUSES.length, 16);
 });
 
 test('bronze Matiz paint option and all 6 Uzbek tree species are configured', () => {

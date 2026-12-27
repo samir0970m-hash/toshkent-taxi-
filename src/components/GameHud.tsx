@@ -14,14 +14,18 @@ import {
   Crosshair,
   DoorOpen,
   Download,
+  Eye,
+  EyeOff,
   Fuel,
   Gavel,
   Gift,
+  Globe,
   Heart,
   HeartPulse,
   Home,
   Landmark,
   Map as MapIcon,
+  MapPin,
   Menu,
   MessageSquare,
   Moon,
@@ -31,6 +35,7 @@ import {
   PersonStanding,
   PhoneCall,
   Pill,
+  Plane,
   Scissors,
   ShieldAlert,
   Shirt,
@@ -50,12 +55,18 @@ import {
   Volume2,
   VolumeX,
   Wind,
+  Wrench,
   X,
   Zap,
 } from 'lucide-react';
-import { HOUSES } from '../game/data';
-import { SEASON_SPECS } from '../game/lifeCatalog';
+import { HOUSES, LIFE_LOCATIONS, SERVICE_LOCATIONS } from '../game/data';
+import { DrivingControls } from './DrivingControls';
+import { AIRPORT_RUNWAY_ZONE } from '../game/cityFacilitiesRules';
+import { AUTO_REPAIR_ZONE } from '../game/damageAndRepairRules';
+import { LIFE_HUB_LOCATIONS, SEASON_SPECS } from '../game/lifeCatalog';
 import { getLevelFromXp } from '../game/lifeRules';
+import { BUS_STOPS, SALON_LOCATION, SCHOOL_LOCATION } from '../game/lifeSimCatalog';
+import { PRISON_ZONE } from '../game/prisonAndWorldRules';
 import { formatDistance, formatSom } from '../game/rules';
 import { getSpeedZone } from '../game/speedometer';
 import { getVisualFilterLabelUz } from '../game/cityExpansionRules';
@@ -117,6 +128,11 @@ interface GameHudProps {
   onOpenYandex: () => void;
   onToggleDayNight: () => void;
   onOpenSmartphone: () => void;
+  onRouteAutoRepair?: () => void;
+  onGpsTo?: (x: number, z: number, label: string) => void;
+  onTriggerIncomingOrder?: () => void;
+  onOpenDistricts?: () => void;
+  onOpenDubaiDistricts?: () => void;
 }
 
 export function GameHud({
@@ -173,11 +189,19 @@ export function GameHud({
   onOpenYandex,
   onToggleDayNight,
   onOpenSmartphone,
+  onRouteAutoRepair,
+  onGpsTo,
+  onTriggerIncomingOrder,
+  onOpenDistricts,
+  onOpenDubaiDistricts,
 }: GameHudProps) {
   const minimapRef = useRef<HTMLCanvasElement | null>(null);
   const touchStateRef = useRef({ throttle: 0, steer: 0, drift: false });
   const [menuOpen, setMenuOpen] = useState(false);
   const [minimapOpen, setMinimapOpen] = useState(true);
+  const [hudCompact, setHudCompact] = useState(() =>
+    typeof window !== 'undefined' ? window.innerHeight <= 520 : false,
+  );
   const [editingName, setEditingName] = useState(false);
   const [draftName, setDraftName] = useState(username);
   const [dismissedCaptionText, setDismissedCaptionText] = useState<string | null>(null);
@@ -217,6 +241,24 @@ export function GameHud({
     setMenuOpen(false);
     fn();
   };
+
+  const triggerGpsPin = (x: number, z: number, label: string) => {
+    setMenuOpen(false);
+    onGpsTo?.(x, z, label);
+  };
+
+  const renderGpsButton = (id: string, x: number, z: number, label: string) => (
+    <button
+      type="button"
+      data-testid={`gps-btn-${id}`}
+      aria-label={`${label} GPS`}
+      title={`GPS: ${label}`}
+      onClick={() => triggerGpsPin(x, z, label)}
+      className="px-1.5 rounded-lg border border-sky-400/35 bg-sky-950/60 hover:bg-sky-800/80 hover:border-sky-300 text-sky-300 flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+    >
+      <MapPin className="w-3.5 h-3.5" />
+    </button>
+  );
 
   return (
     <div className="fixed inset-0 z-10 pointer-events-none flex flex-col justify-between p-3 sm:p-4">
@@ -470,8 +512,8 @@ export function GameHud({
         </div>
 
         {/* Top-Right Collapsible Menu Cluster */}
-        <div className="relative pointer-events-auto flex flex-col items-end shrink-0">
-          <div className="flex items-center gap-1.5">
+        <div className="relative pointer-events-auto flex flex-col items-end shrink-0 min-w-0 max-w-[70vw]">
+          <div className="flex flex-wrap items-center justify-end gap-1.5">
             {hud.playerMode !== 'driving' && (
               <button
                 type="button"
@@ -520,6 +562,8 @@ export function GameHud({
               </button>
             )}
 
+            {!hudCompact && (
+              <>
             <button
               type="button"
               tabIndex={-1}
@@ -589,7 +633,7 @@ export function GameHud({
             <button
               type="button"
               tabIndex={-1}
-              data-testid="hud-phone-btn"
+              data-testid="hud-smartphone-btn"
               onClick={(e) => {
                 e.currentTarget.blur();
                 onOpenSmartphone();
@@ -670,6 +714,47 @@ export function GameHud({
                 {hud.weather === 'clear' ? 'Ochiq' : hud.weather === 'rain' ? 'Yomg‘ir' : 'Qor'}
               </span>
             </button>
+              </>
+            )}
+
+            {onTriggerIncomingOrder && (
+              <button
+                type="button"
+                tabIndex={-1}
+                data-testid="hud-order-btn"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onTriggerIncomingOrder();
+                }}
+                aria-label="Yangi zakaz chaqirish"
+                title="Yangi Taxi / Ovqat zakazi"
+                className="h-9 sm:h-10 px-2.5 rounded-lg border border-emerald-400/60 bg-emerald-600/90 hover:bg-emerald-500 text-white text-xs font-black flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap shadow-lg"
+              >
+                <Car className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Zakaz</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              tabIndex={-1}
+              data-testid="hud-compact-toggle"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                setHudCompact((v) => !v);
+                setMinimapOpen((v) => (hudCompact ? true : v));
+              }}
+              aria-label={hudCompact ? 'Tugmalarni ko‘rsatish' : 'Tugmalarni yashirish'}
+              title={hudCompact ? 'HUD tugmalarini ochish' : 'Keraksiz tugmalarni yopish'}
+              className={`h-9 w-9 sm:h-10 sm:w-10 rounded-lg border flex items-center justify-center transition-colors cursor-pointer shadow-lg ${
+                hudCompact
+                  ? 'border-amber-400 bg-amber-500/25 text-amber-300'
+                  : 'border-white/15 text-slate-200 hover:bg-slate-800/95'
+              }`}
+              style={{ backgroundColor: hudCompact ? undefined : 'rgba(11, 20, 35, 0.86)' }}
+            >
+              {hudCompact ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
+            </button>
 
             <button
               type="button"
@@ -725,7 +810,7 @@ export function GameHud({
           {menuOpen && (
             <div
               data-testid="hud-menu-drawer"
-              className="mt-2 w-64 max-h-[64vh] overflow-y-auto rounded-xl border border-white/15 shadow-2xl p-2 grid grid-cols-2 gap-1.5"
+              className="mt-2 w-72 max-h-[58vh] overflow-y-auto rounded-xl border border-white/15 shadow-2xl p-2 grid grid-cols-2 gap-1.5"
               style={{ backgroundColor: 'rgba(11, 20, 35, 0.94)' }}
             >
               <button
@@ -749,94 +834,184 @@ export function GameHud({
                 <span>Garaj</span>
               </button>
 
-              <button
-                type="button"
-                onClick={() => runMenuAction(onOpenHouses)}
-                className="px-2.5 py-2 rounded-lg border border-white/10 bg-[#122036] hover:border-teal-400/60 text-white text-xs font-semibold flex items-center gap-2 cursor-pointer"
-              >
-                <Home className="w-4 h-4 text-teal-300 shrink-0" />
-                <span>Uylar</span>
-              </button>
+              <div className="flex gap-1 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => runMenuAction(onOpenHouses)}
+                  className="flex-1 min-w-0 px-2 py-2 rounded-lg border border-white/10 bg-[#122036] hover:border-teal-400/60 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Home className="w-3.5 h-3.5 text-teal-300 shrink-0" />
+                  <span className="truncate">Uylar</span>
+                </button>
+                {renderGpsButton('houses', HOUSES[0].x, HOUSES[0].z, HOUSES[0].name)}
+              </div>
 
-              <button
-                type="button"
-                data-testid="hud-shop-btn"
-                onClick={() => runMenuAction(onOpenShop)}
-                className="px-2.5 py-2 rounded-lg border border-white/10 bg-[#122036] hover:border-emerald-400/60 text-white text-xs font-semibold flex items-center gap-2 cursor-pointer"
-              >
-                <ShoppingBag className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span>Magazin</span>
-              </button>
+              <div className="flex gap-1 min-w-0">
+                <button
+                  type="button"
+                  data-testid="hud-park-btn"
+                  onClick={() => triggerGpsPin(SERVICE_LOCATIONS.park.x, SERVICE_LOCATIONS.park.z, SERVICE_LOCATIONS.park.name)}
+                  className="flex-1 min-w-0 px-2 py-2 rounded-lg border border-white/10 bg-[#122036] hover:border-rose-400/60 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                  <span className="truncate">Park</span>
+                </button>
+                {renderGpsButton('park', SERVICE_LOCATIONS.park.x, SERVICE_LOCATIONS.park.z, SERVICE_LOCATIONS.park.name)}
+              </div>
 
-              <button
-                type="button"
-                data-testid="hud-bank-btn"
-                onClick={() => runMenuAction(onOpenBank)}
-                className="px-2.5 py-2 rounded-lg border border-white/10 bg-[#122036] hover:border-sky-400/60 text-white text-xs font-semibold flex items-center gap-2 cursor-pointer"
-              >
-                <Landmark className="w-4 h-4 text-sky-400 shrink-0" />
-                <span>Bank</span>
-              </button>
+              <div className="flex gap-1 min-w-0">
+                <button
+                  type="button"
+                  data-testid="hud-spain-btn"
+                  onClick={() => triggerGpsPin(SERVICE_LOCATIONS.ispania.x, SERVICE_LOCATIONS.ispania.z, SERVICE_LOCATIONS.ispania.name)}
+                  className="flex-1 min-w-0 px-2 py-2 rounded-lg border border-white/10 bg-[#122036] hover:border-orange-400/60 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Globe className="w-3.5 h-3.5 text-orange-400 shrink-0" />
+                  <span className="truncate">Ispaniya</span>
+                </button>
+                {renderGpsButton('ispania', SERVICE_LOCATIONS.ispania.x, SERVICE_LOCATIONS.ispania.z, SERVICE_LOCATIONS.ispania.name)}
+              </div>
 
-              <button
-                type="button"
-                data-testid="hud-cafe-btn"
-                onClick={() => runMenuAction(onEnterCafe3D)}
-                className="px-2.5 py-2 rounded-lg border border-white/10 bg-[#122036] hover:border-amber-400/60 text-white text-xs font-semibold flex items-center gap-2 cursor-pointer"
-              >
-                <Utensils className="w-4 h-4 text-amber-300 shrink-0" />
-                <span>Kafe</span>
-              </button>
+              <div className="flex gap-1 min-w-0">
+                <button
+                  type="button"
+                  data-testid="hud-dubai-btn"
+                  onClick={() => triggerGpsPin(SERVICE_LOCATIONS.dubai.x, SERVICE_LOCATIONS.dubai.z, SERVICE_LOCATIONS.dubai.name)}
+                  className="flex-1 min-w-0 px-2 py-2 rounded-lg border border-white/10 bg-[#122036] hover:border-cyan-400/60 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Globe className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                  <span className="truncate">Dubay</span>
+                </button>
+                {renderGpsButton('dubai', SERVICE_LOCATIONS.dubai.x, SERVICE_LOCATIONS.dubai.z, SERVICE_LOCATIONS.dubai.name)}
+              </div>
 
-              <button
-                type="button"
-                data-testid="hud-clothing-btn"
-                onClick={() => runMenuAction(onEnterClothing3D)}
-                className="px-2.5 py-2 rounded-lg border border-white/10 bg-[#122036] hover:border-pink-400/60 text-white text-xs font-semibold flex items-center gap-2 cursor-pointer"
-              >
-                <Shirt className="w-4 h-4 text-pink-300 shrink-0" />
-                <span>Kiyim</span>
-              </button>
+              {onOpenDistricts && (
+                <button
+                  type="button"
+                  data-testid="hud-districts-btn"
+                  onClick={() => runMenuAction(onOpenDistricts)}
+                  className="col-span-2 min-w-0 px-2.5 py-2 rounded-lg border border-sky-400/40 bg-sky-500/15 hover:bg-sky-500/25 text-sky-200 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <MapIcon className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+                  <span className="truncate">Toshkent 12 Tuman · OSM Xarita</span>
+                </button>
+              )}
 
-              <button
-                type="button"
-                data-testid="hud-pharmacy-btn"
-                onClick={() => runMenuAction(onEnterPharmacy3D)}
-                className="px-2.5 py-2 rounded-lg border border-white/10 bg-[#122036] hover:border-emerald-400/60 text-white text-xs font-semibold flex items-center gap-2 cursor-pointer"
-              >
-                <Pill className="w-4 h-4 text-emerald-300 shrink-0" />
-                <span>Dorixona</span>
-              </button>
+              {onOpenDubaiDistricts && (
+                <button
+                  type="button"
+                  data-testid="hud-dubai-districts-btn"
+                  onClick={() => runMenuAction(onOpenDubaiDistricts)}
+                  className="col-span-2 min-w-0 px-2.5 py-2 rounded-lg border border-amber-400/45 bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                  <span className="truncate">Dubay 8 Tuman · Burj & Palm Xarita</span>
+                </button>
+              )}
 
-              <button
-                type="button"
-                data-testid="hud-bank-3d-btn"
-                onClick={() => runMenuAction(onEnterBank3D)}
-                className="px-2.5 py-2 rounded-lg border border-white/10 bg-[#122036] hover:border-sky-300/60 text-white text-xs font-semibold flex items-center gap-2 cursor-pointer"
-              >
-                <Landmark className="w-4 h-4 text-sky-300 shrink-0" />
-                <span>Bank (3D)</span>
-              </button>
+              <div className="flex gap-1 min-w-0">
+                <button
+                  type="button"
+                  data-testid="hud-shop-btn"
+                  onClick={() => runMenuAction(onOpenShop)}
+                  className="flex-1 min-w-0 px-2 py-2 rounded-lg border border-white/10 bg-[#122036] hover:border-emerald-400/60 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <ShoppingBag className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  <span className="truncate">Magazin</span>
+                </button>
+                {renderGpsButton('shop', SERVICE_LOCATIONS.shop.x, SERVICE_LOCATIONS.shop.z, SERVICE_LOCATIONS.shop.name)}
+              </div>
 
-              <button
-                type="button"
-                data-testid="hud-jobs-btn"
-                onClick={() => runMenuAction(onOpenJobs)}
-                className="px-2.5 py-2 rounded-lg border border-white/10 bg-[#122036] hover:border-sky-400/60 text-white text-xs font-semibold flex items-center gap-2 cursor-pointer"
-              >
-                <Briefcase className="w-4 h-4 text-sky-400 shrink-0" />
-                <span>Kasblar</span>
-              </button>
+              <div className="flex gap-1 min-w-0">
+                <button
+                  type="button"
+                  data-testid="hud-bank-btn"
+                  onClick={() => runMenuAction(onOpenBank)}
+                  className="flex-1 min-w-0 px-2 py-2 rounded-lg border border-white/10 bg-[#122036] hover:border-sky-400/60 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Landmark className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                  <span className="truncate">Bank</span>
+                </button>
+                {renderGpsButton('bank', LIFE_LOCATIONS.bank.x, LIFE_LOCATIONS.bank.z, LIFE_LOCATIONS.bank.name)}
+              </div>
 
-              <button
-                type="button"
-                data-testid="hud-farm-btn"
-                onClick={() => runMenuAction(onOpenFarm)}
-                className="px-2.5 py-2 rounded-lg border border-white/10 bg-[#122036] hover:border-emerald-400/60 text-white text-xs font-semibold flex items-center gap-2 cursor-pointer"
-              >
-                <Sprout className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span>Ferma</span>
-              </button>
+              <div className="flex gap-1 min-w-0">
+                <button
+                  type="button"
+                  data-testid="hud-cafe-btn"
+                  onClick={() => runMenuAction(onEnterCafe3D)}
+                  className="flex-1 min-w-0 px-2 py-2 rounded-lg border border-white/10 bg-[#122036] hover:border-amber-400/60 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Utensils className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                  <span className="truncate">Kafe</span>
+                </button>
+                {renderGpsButton('cafe', LIFE_LOCATIONS.cafe.x, LIFE_LOCATIONS.cafe.z, LIFE_LOCATIONS.cafe.name)}
+              </div>
+
+              <div className="flex gap-1 min-w-0">
+                <button
+                  type="button"
+                  data-testid="hud-clothing-btn"
+                  onClick={() => runMenuAction(onEnterClothing3D)}
+                  className="flex-1 min-w-0 px-2 py-2 rounded-lg border border-white/10 bg-[#122036] hover:border-pink-400/60 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Shirt className="w-3.5 h-3.5 text-pink-300 shrink-0" />
+                  <span className="truncate">Kiyim</span>
+                </button>
+                {renderGpsButton('clothing', LIFE_LOCATIONS.clothing.x, LIFE_LOCATIONS.clothing.z, LIFE_LOCATIONS.clothing.name)}
+              </div>
+
+              <div className="flex gap-1 min-w-0">
+                <button
+                  type="button"
+                  data-testid="hud-pharmacy-btn"
+                  onClick={() => runMenuAction(onEnterPharmacy3D)}
+                  className="flex-1 min-w-0 px-2 py-2 rounded-lg border border-white/10 bg-[#122036] hover:border-emerald-400/60 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Pill className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+                  <span className="truncate">Dorixona</span>
+                </button>
+                {renderGpsButton('pharmacy', LIFE_LOCATIONS.pharmacy.x, LIFE_LOCATIONS.pharmacy.z, LIFE_LOCATIONS.pharmacy.name)}
+              </div>
+
+              <div className="flex gap-1 min-w-0">
+                <button
+                  type="button"
+                  data-testid="hud-bank-3d-btn"
+                  onClick={() => runMenuAction(onEnterBank3D)}
+                  className="flex-1 min-w-0 px-2 py-2 rounded-lg border border-white/10 bg-[#122036] hover:border-sky-300/60 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Landmark className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+                  <span className="truncate">Bank 3D</span>
+                </button>
+                {renderGpsButton('bank3d', LIFE_LOCATIONS.bank.x, LIFE_LOCATIONS.bank.z, LIFE_LOCATIONS.bank.name)}
+              </div>
+
+              <div className="flex gap-1 min-w-0">
+                <button
+                  type="button"
+                  data-testid="hud-jobs-btn"
+                  onClick={() => runMenuAction(onOpenJobs)}
+                  className="flex-1 min-w-0 px-2 py-2 rounded-lg border border-white/10 bg-[#122036] hover:border-sky-400/60 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Briefcase className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                  <span className="truncate">Kasblar</span>
+                </button>
+                {renderGpsButton('jobs', LIFE_HUB_LOCATIONS.ypxJobs.x, LIFE_HUB_LOCATIONS.ypxJobs.z, LIFE_HUB_LOCATIONS.ypxJobs.name)}
+              </div>
+
+              <div className="flex gap-1 min-w-0">
+                <button
+                  type="button"
+                  data-testid="hud-farm-btn"
+                  onClick={() => runMenuAction(onOpenFarm)}
+                  className="flex-1 min-w-0 px-2 py-2 rounded-lg border border-white/10 bg-[#122036] hover:border-emerald-400/60 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Sprout className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  <span className="truncate">Ferma</span>
+                </button>
+                {renderGpsButton('farm', LIFE_HUB_LOCATIONS.farm.x, LIFE_HUB_LOCATIONS.farm.z, LIFE_HUB_LOCATIONS.farm.name)}
+              </div>
 
               <button
                 type="button"
@@ -928,25 +1103,31 @@ export function GameHud({
                 <span>Yo‘l yordam</span>
               </button>
 
-              <button
-                type="button"
-                data-testid="hud-bus-btn"
-                onClick={() => runMenuAction(onOpenBus)}
-                className="px-2.5 py-2 rounded-lg border border-white/10 bg-[#122036] hover:border-emerald-400/60 text-white text-xs font-semibold flex items-center gap-2 cursor-pointer"
-              >
-                <Bus className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span>Avtobus</span>
-              </button>
+              <div className="flex gap-1 min-w-0">
+                <button
+                  type="button"
+                  data-testid="hud-bus-btn"
+                  onClick={() => runMenuAction(onOpenBus)}
+                  className="flex-1 min-w-0 px-2 py-2 rounded-lg border border-white/10 bg-[#122036] hover:border-emerald-400/60 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Bus className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  <span className="truncate">Avtobus</span>
+                </button>
+                {renderGpsButton('bus', BUS_STOPS[0].x, BUS_STOPS[0].z, BUS_STOPS[0].name)}
+              </div>
 
-              <button
-                type="button"
-                data-testid="hud-salon-btn"
-                onClick={() => runMenuAction(onOpenSalon)}
-                className="px-2.5 py-2 rounded-lg border border-white/10 bg-[#122036] hover:border-pink-400/60 text-white text-xs font-semibold flex items-center gap-2 cursor-pointer"
-              >
-                <Scissors className="w-4 h-4 text-pink-300 shrink-0" />
-                <span>Salon</span>
-              </button>
+              <div className="flex gap-1 min-w-0">
+                <button
+                  type="button"
+                  data-testid="hud-salon-btn"
+                  onClick={() => runMenuAction(onOpenSalon)}
+                  className="flex-1 min-w-0 px-2 py-2 rounded-lg border border-white/10 bg-[#122036] hover:border-pink-400/60 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Scissors className="w-3.5 h-3.5 text-pink-300 shrink-0" />
+                  <span className="truncate">Salon</span>
+                </button>
+                {renderGpsButton('salon', SALON_LOCATION.x, SALON_LOCATION.z, SALON_LOCATION.name)}
+              </div>
 
               <button
                 type="button"
@@ -958,15 +1139,57 @@ export function GameHud({
                 <span>Oila</span>
               </button>
 
-              <button
-                type="button"
-                data-testid="hud-school-btn"
-                onClick={() => runMenuAction(onOpenSchool)}
-                className="px-2.5 py-2 rounded-lg border border-white/10 bg-[#122036] hover:border-amber-400/60 text-white text-xs font-semibold flex items-center gap-2 cursor-pointer"
-              >
-                <BookOpen className="w-4 h-4 text-amber-300 shrink-0" />
-                <span>Maktab</span>
-              </button>
+              <div className="flex gap-1 min-w-0">
+                <button
+                  type="button"
+                  data-testid="hud-school-btn"
+                  onClick={() => runMenuAction(onOpenSchool)}
+                  className="flex-1 min-w-0 px-2 py-2 rounded-lg border border-white/10 bg-[#122036] hover:border-amber-400/60 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <BookOpen className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                  <span className="truncate">Maktab</span>
+                </button>
+                {renderGpsButton('school', SCHOOL_LOCATION.x, SCHOOL_LOCATION.z, SCHOOL_LOCATION.name)}
+              </div>
+
+              <div className="flex gap-1 min-w-0">
+                <button
+                  type="button"
+                  data-testid="hud-workshop-btn"
+                  onClick={() => triggerGpsPin(AUTO_REPAIR_ZONE.x, AUTO_REPAIR_ZONE.z, AUTO_REPAIR_ZONE.name)}
+                  className="flex-1 min-w-0 px-2 py-2 rounded-lg border border-white/10 bg-[#122036] hover:border-amber-400/60 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Wrench className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                  <span className="truncate">Ustaxona</span>
+                </button>
+                {renderGpsButton('workshop', AUTO_REPAIR_ZONE.x, AUTO_REPAIR_ZONE.z, AUTO_REPAIR_ZONE.name)}
+              </div>
+
+              <div className="flex gap-1 min-w-0">
+                <button
+                  type="button"
+                  data-testid="hud-airport-btn"
+                  onClick={() => triggerGpsPin(AIRPORT_RUNWAY_ZONE.x, AIRPORT_RUNWAY_ZONE.z, AIRPORT_RUNWAY_ZONE.name)}
+                  className="flex-1 min-w-0 px-2 py-2 rounded-lg border border-white/10 bg-[#122036] hover:border-orange-400/60 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Plane className="w-3.5 h-3.5 text-orange-300 shrink-0" />
+                  <span className="truncate">Aeroport</span>
+                </button>
+                {renderGpsButton('airport', AIRPORT_RUNWAY_ZONE.x, AIRPORT_RUNWAY_ZONE.z, AIRPORT_RUNWAY_ZONE.name)}
+              </div>
+
+              <div className="col-span-2 flex gap-1 min-w-0">
+                <button
+                  type="button"
+                  data-testid="hud-prison-btn"
+                  onClick={() => triggerGpsPin(PRISON_ZONE.x, PRISON_ZONE.z, PRISON_ZONE.name)}
+                  className="flex-1 min-w-0 px-2 py-2 rounded-lg border border-white/10 bg-[#122036] hover:border-rose-400/60 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <ShieldAlert className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                  <span className="truncate">Qamoqxona</span>
+                </button>
+                {renderGpsButton('prison', PRISON_ZONE.x, PRISON_ZONE.z, PRISON_ZONE.name)}
+              </div>
 
               <div className="col-span-2 flex justify-center pt-0.5">
                 <PWAInstallButton compact className="w-full flex items-center justify-center gap-1.5 rounded-lg border border-amber-400/40 bg-amber-400/15 px-2.5 py-1.5 text-[11px] font-bold text-amber-200 hover:bg-amber-400/25 cursor-pointer" />
@@ -1429,6 +1652,52 @@ export function GameHud({
               </div>
             </div>
           )}
+          {hud.carRepairPhase !== 'idle' && hud.carRepairPhase !== 'done' && (
+            <div
+              data-testid="hud-auto-repair-progress"
+              className="rounded-lg border border-amber-400/80 px-4 py-2 shadow-xl min-w-[240px] text-center"
+              style={{ backgroundColor: 'rgba(28, 19, 8, 0.94)' }}
+            >
+              <div className="flex items-center justify-center gap-1.5 text-[11px] font-extrabold text-amber-200 uppercase tracking-wide">
+                <Wrench className="w-3.5 h-3.5 text-amber-400 animate-spin" style={{ animationDuration: '2.2s' }} />
+                <span>
+                  {hud.carRepairPhase === 'lifting'
+                    ? 'Ustaxona · Ko‘targich ko‘tarilmoqda...'
+                    : hud.carRepairPhase === 'hammering'
+                      ? 'Ustaxona · Pachoqlar tekislanmoqda...'
+                      : hud.carRepairPhase === 'welding'
+                        ? 'Ustaxona · Svarka ishlari...'
+                        : hud.carRepairPhase === 'painting'
+                          ? 'Ustaxona · Qayta bo‘yalmoqda...'
+                          : 'Ustaxona · Polirovka va yakun...'}
+                </span>
+              </div>
+              <div className="mt-1.5 h-2 w-full rounded-full bg-slate-800 overflow-hidden">
+                <div
+                  className="h-full bg-amber-400 transition-all duration-150"
+                  style={{ width: `${Math.max(4, Math.min(100, Math.round(hud.carRepairProgress * 100)))}%` }}
+                />
+              </div>
+            </div>
+          )}
+          {hud.carDamagePct > 0 && hud.carRepairPhase === 'idle' && hud.playerMode === 'driving' && (
+            <button
+              type="button"
+              data-testid="hud-damage-badge"
+              onClick={() => onRouteAutoRepair?.()}
+              className="pointer-events-auto rounded-lg border border-orange-400/75 px-3 py-1.5 shadow-lg flex items-center gap-2 cursor-pointer active:scale-[0.98] transition-transform"
+              style={{ backgroundColor: 'rgba(34, 15, 8, 0.92)' }}
+              title="Ustaxonaga GPS marshrut belgilash"
+            >
+              <Wrench className="w-3.5 h-3.5 text-orange-300 shrink-0" />
+              <span className="text-[11px] font-extrabold text-orange-100">
+                Pachoq: {hud.carDamagePct}%
+              </span>
+              <span className="text-[10px] font-bold text-amber-300 underline underline-offset-2">
+                Ustaxona
+              </span>
+            </button>
+          )}
           {hud.nearbyAction && (
             <button
               type="button"
@@ -1558,129 +1827,23 @@ export function GameHud({
         </div>
       </div>
 
-      {/* Responsive Touch Controls */}
-      <div
-        className="hud-touch-controls items-center justify-between w-full pointer-events-auto pt-1"
-        data-testid="touch-controls"
-      >
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            aria-label="Chapga burilish"
-            onPointerDown={() => setTouch({ steer: 1 })}
-            onPointerUp={() => setTouch({ steer: 0 })}
-            onPointerLeave={() => setTouch({ steer: 0 })}
-            className="w-12 h-12 rounded-lg bg-[#0b1423]/90 border border-white/20 text-white text-xl font-bold active:bg-slate-700"
-          >
-            ‹
-          </button>
-          <button
-            type="button"
-            aria-label="O‘ngga burilish"
-            onPointerDown={() => setTouch({ steer: -1 })}
-            onPointerUp={() => setTouch({ steer: 0 })}
-            onPointerLeave={() => setTouch({ steer: 0 })}
-            className="w-12 h-12 rounded-lg bg-[#0b1423]/90 border border-white/20 text-white text-xl font-bold active:bg-slate-700"
-          >
-            ›
-          </button>
-          <button
-            type="button"
-            aria-label="Signal"
-            onClick={onHorn}
-            className="h-12 px-3 rounded-lg bg-[#0b1423]/90 border border-white/20 text-[#facc15] text-xs font-bold"
-          >
-            BIP
-          </button>
-          <button
-            type="button"
-            aria-label="Mashinadan tushish yoki chiqish"
-            onClick={onToggleEnterExit}
-            className="h-12 px-3 rounded-lg bg-teal-900/90 border border-teal-300/30 text-teal-100 text-xs font-bold"
-          >
-            {hud.playerMode === 'driving' ? 'TUSH' : 'KIR'}
-          </button>
-        </div>
-
-        <div
-          className="hud-landscape-speed items-center gap-2 rounded-lg px-3 py-1.5 border border-white/15 text-xs font-mono text-white"
-          style={{ backgroundColor: 'rgba(11, 20, 35, 0.86)' }}
-        >
-          <span
-            className={`text-base font-extrabold tabular-nums ${
-              getSpeedZone(hud.speedKmh, hud.isDrifting) === 'redline'
-                ? 'led-numeral-glow-redline'
-                : getSpeedZone(hud.speedKmh, hud.isDrifting) === 'sport'
-                  ? 'led-numeral-glow-sport'
-                  : 'led-numeral-glow'
-            }`}
-          >
-            {hud.speedKmh}
-          </span>
-          <span className="text-slate-400">KM/S</span>
-          <span
-            className="font-bold"
-            style={{
-              color: hud.gear === 'R' ? '#fca5a5' : '#fde047',
-              textShadow: hud.gear === 'R' ? '0 0 8px #ef4444' : '0 0 8px #f59e0b',
-            }}
-          >
-            {hud.gear}
-          </span>
-          <span className="text-slate-600">·</span>
-          <button
-            type="button"
-            onClick={onRouteGasStation}
-            className={`flex items-center gap-1 font-bold cursor-pointer ${
-              hud.fuel < 25 ? 'text-rose-400 animate-pulse' : 'text-emerald-300'
-            }`}
-          >
-            <Fuel className="w-3 h-3" />
-            <span>{Math.round(hud.fuel)}%</span>
-          </button>
-          {targetName && (
-            <>
-              <span className="text-slate-600">·</span>
-              <span className={isMafiaActive ? 'text-rose-300 font-bold' : 'text-teal-300'}>
-                {formatDistance(hud.targetDistance)}
-              </span>
-            </>
-          )}
-        </div>
-
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            aria-label="Drift"
-            onPointerDown={() => setTouch({ drift: true })}
-            onPointerUp={() => setTouch({ drift: false })}
-            onPointerLeave={() => setTouch({ drift: false })}
-            className="h-12 px-3 rounded-lg bg-amber-600/90 border border-amber-200/30 text-white text-xs font-bold"
-          >
-            DRIFT
-          </button>
-          <button
-            type="button"
-            aria-label="Orqaga / Tormoz"
-            onPointerDown={() => setTouch({ throttle: -1 })}
-            onPointerUp={() => setTouch({ throttle: 0 })}
-            onPointerLeave={() => setTouch({ throttle: 0 })}
-            className="w-12 h-12 rounded-lg bg-rose-700/90 border border-rose-200/30 text-white text-sm font-bold"
-          >
-            S
-          </button>
-          <button
-            type="button"
-            aria-label="Gaz"
-            onPointerDown={() => setTouch({ throttle: 1 })}
-            onPointerUp={() => setTouch({ throttle: 0 })}
-            onPointerLeave={() => setTouch({ throttle: 0 })}
-            className="w-14 h-12 rounded-lg bg-emerald-600/90 border border-emerald-200/30 text-white text-sm font-bold"
-          >
-            GAZ
-          </button>
-        </div>
-      </div>
+      {/* Responsive Landscape Touch Controls: Switchable Steering Wheel (Rol) + Real Pedals (GAZ / TORMOZ / (P)) */}
+      <DrivingControls
+        hudSpeedKmh={hud.speedKmh}
+        hudGear={hud.gear}
+        hudFuel={hud.fuel}
+        hudIsDrifting={hud.isDrifting}
+        playerMode={hud.playerMode}
+        targetDistance={hud.targetDistance}
+        targetName={targetName}
+        isMafiaActive={isMafiaActive}
+        speedZone={getSpeedZone(hud.speedKmh, hud.isDrifting)}
+        formatDistance={formatDistance}
+        onSetTouch={setTouch}
+        onHorn={onHorn}
+        onToggleEnterExit={onToggleEnterExit}
+        onRouteGasStation={onRouteGasStation}
+      />
     </div>
   );
 }

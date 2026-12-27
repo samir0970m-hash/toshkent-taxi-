@@ -1183,14 +1183,35 @@ export function buildHouseInteriorScene(): HouseInteriorHandle {
   lightSwitch.position.set(-4.95, 1.35, -0.39);
   scene.add(lightSwitch);
 
-  // === KITCHEN (right-front) ===
-  const counterMat = track(new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.35 }));
-  const cabinetMat = track(new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.6 }));
-  const kitCounter = new THREE.Mesh(track(new THREE.BoxGeometry(4.4, 0.92, 0.92)), cabinetMat);
+  // === KITCHEN (right-front: Dark Walnut U-shaped modular counter matching attached reference) ===
+  const counterMat = track(new THREE.MeshStandardMaterial({ color: 0xe5e0d8, roughness: 0.3 }));
+  const walnutMat = track(new THREE.MeshStandardMaterial({ color: 0x3b2c20, roughness: 0.52, metalness: 0.1 }));
+  const knobMat = track(new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.2, metalness: 0.9 }));
+  const kitCounter = new THREE.Mesh(track(new THREE.BoxGeometry(4.4, 0.92, 0.92)), walnutMat);
   kitCounter.position.set(5.4, 0.46, 5.8);
   const kitTop = new THREE.Mesh(track(new THREE.BoxGeometry(4.5, 0.08, 1.0)), counterMat);
   kitTop.position.set(5.4, 0.95, 5.8);
-  scene.add(kitCounter, kitTop);
+  // U-shaped return wings
+  const kitWingL = new THREE.Mesh(track(new THREE.BoxGeometry(0.92, 0.92, 2.3)), walnutMat);
+  kitWingL.position.set(3.66, 0.46, 4.4);
+  const kitWingLTop = new THREE.Mesh(track(new THREE.BoxGeometry(1.0, 0.08, 2.36)), counterMat);
+  kitWingLTop.position.set(3.66, 0.95, 4.4);
+  const kitWingR = new THREE.Mesh(track(new THREE.BoxGeometry(0.92, 0.92, 2.1)), walnutMat);
+  kitWingR.position.set(7.14, 0.46, 4.5);
+  const kitWingRTop = new THREE.Mesh(track(new THREE.BoxGeometry(1.0, 0.08, 2.16)), counterMat);
+  kitWingRTop.position.set(7.14, 0.95, 4.5);
+  // Metallic horizontal drawer bars & animated sliding drawer
+  const kitDrawers: THREE.Mesh[] = [];
+  for (let di = 0; di < 4; di++) {
+    const dx = 4.05 + di * 0.9;
+    const face = new THREE.Mesh(track(new THREE.BoxGeometry(0.8, 0.34, 0.05)), walnutMat);
+    face.position.set(dx, 0.66, 5.32);
+    const bar = new THREE.Mesh(track(new THREE.BoxGeometry(0.52, 0.04, 0.06)), knobMat);
+    bar.position.set(dx, 0.72, 5.29);
+    scene.add(face, bar);
+    kitDrawers.push(face);
+  }
+  scene.add(kitCounter, kitTop, kitWingL, kitWingLTop, kitWingR, kitWingRTop);
 
   // Hinged Fridge with glowing interior shelves
   const fridgeGroup = new THREE.Group();
@@ -1264,83 +1285,157 @@ export function buildHouseInteriorScene(): HouseInteriorHandle {
   }
   scene.add(headboard);
 
-  // Framed Uzbekistan mountain artwork on living-room back wall (clear of wardrobe)
+  // Framed Tashkent Terraprinter 3D architectural relief mural on living-room back wall!
   const artFrame = new THREE.Mesh(
-    track(new THREE.BoxGeometry(2.1, 1.32, 0.08)),
-    track(new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.4 }))
+    track(new THREE.BoxGeometry(2.3, 1.48, 0.12)),
+    track(new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.38, metalness: 0.45 }))
   );
   artFrame.position.set(1.45, 2.45, -D / 2 + 0.17);
-  const artCanvas = makeCanvasTexture(256, 160, (ctx, w, h) => {
-    const g = ctx.createLinearGradient(0, 0, 0, h);
-    g.addColorStop(0, '#0284c7');
-    g.addColorStop(0.55, '#bae6fd');
-    g.addColorStop(1, '#166534');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, w, h);
-    ctx.fillStyle = '#475569';
-    ctx.beginPath();
-    ctx.moveTo(0, 120);
-    ctx.lineTo(70, 50);
-    ctx.lineTo(140, 120);
-    ctx.lineTo(195, 38);
-    ctx.lineTo(256, 120);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = '#f8fafc';
-    ctx.beginPath();
-    ctx.moveTo(175, 65);
-    ctx.lineTo(195, 38);
-    ctx.lineTo(215, 65);
-    ctx.closePath();
-    ctx.fill();
-  });
+  const reliefLoader = new THREE.TextureLoader();
+  const reliefTex = reliefLoader.load('/assets/aistudio/Tashkent_Terraprinter_side_edea9cf5.png');
+  reliefTex.colorSpace = THREE.SRGBColorSpace;
+  disposables.push(reliefTex);
   const artMesh = new THREE.Mesh(
-    track(new THREE.PlaneGeometry(1.9, 1.12)),
-    track(new THREE.MeshBasicMaterial({ map: track(artCanvas) }))
+    track(new THREE.PlaneGeometry(2.08, 1.26)),
+    track(new THREE.MeshStandardMaterial({ map: reliefTex, roughness: 0.45, metalness: 0.25 }))
   );
-  artMesh.position.set(1.45, 2.45, -D / 2 + 0.22);
-  scene.add(artFrame, artMesh);
+  artMesh.position.set(1.45, 2.45, -D / 2 + 0.24);
+  const artLabelCanvas = makeCanvasTexture(256, 48, (ctx, w, h) => {
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#facc15';
+    ctx.font = 'bold 20px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('TOSHKENT 3D RELYEF', w / 2, 31);
+  });
+  const artPlaque = new THREE.Mesh(
+    track(new THREE.PlaneGeometry(1.45, 0.26)),
+    track(new THREE.MeshBasicMaterial({ map: track(artLabelCanvas) }))
+  );
+  artPlaque.position.set(1.45, 1.56, -D / 2 + 0.23);
+  const artGlowMat = track(
+    new THREE.MeshBasicMaterial({ color: 0xfde68a, transparent: true, opacity: 0.22, depthWrite: false })
+  );
+  const artGlow = new THREE.Mesh(track(new THREE.PlaneGeometry(2.65, 1.82)), artGlowMat);
+  artGlow.position.set(1.45, 2.45, -D / 2 + 0.12);
+  scene.add(artGlow, artFrame, artMesh, artPlaque);
 
-  // Kitchen stove burners + stainless sink on counter
+  // Kitchen stove burners + glowing rings + bubbling pot steam particles + stainless sink
   const stoveTop = new THREE.Mesh(
     track(new THREE.BoxGeometry(1.15, 0.04, 0.72)),
     track(new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.25, metalness: 0.65 }))
   );
   stoveTop.position.set(4.3, 1.0, 5.8);
+  const burnerMat = track(
+    new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.85 })
+  );
+  for (const bx of [4.05, 4.55]) {
+    const ring = new THREE.Mesh(track(new THREE.TorusGeometry(0.14, 0.022, 6, 16)), burnerMat);
+    ring.rotation.x = Math.PI / 2;
+    ring.position.set(bx, 1.03, 5.8);
+    scene.add(ring);
+  }
+  const cookPot = new THREE.Mesh(
+    track(new THREE.CylinderGeometry(0.18, 0.16, 0.22, 14)),
+    track(new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.22, metalness: 0.88 }))
+  );
+  cookPot.position.set(4.05, 1.13, 5.8);
+  const steamMat = track(
+    new THREE.MeshBasicMaterial({ color: 0xf8fafc, transparent: true, opacity: 0.42, depthWrite: false })
+  );
+  const kitSteam: Array<{ mesh: THREE.Mesh; phase: number }> = [];
+  for (let si = 0; si < 6; si++) {
+    const sm = new THREE.Mesh(track(new THREE.SphereGeometry(0.08, 8, 6)), steamMat);
+    sm.position.set(4.05, 1.35 + si * 0.14, 5.8);
+    scene.add(sm);
+    kitSteam.push({ mesh: sm, phase: si / 6 });
+  }
   const sinkMesh = new THREE.Mesh(
     track(new THREE.BoxGeometry(0.95, 0.04, 0.62)),
     track(new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.2, metalness: 0.85 }))
   );
   sinkMesh.position.set(6.4, 1.0, 5.8);
-  scene.add(stoveTop, sinkMesh);
+  const kitLedMat = track(
+    new THREE.MeshBasicMaterial({ color: 0xfef3c7, transparent: true, opacity: 0.78 })
+  );
+  const kitLedStrip = new THREE.Mesh(track(new THREE.BoxGeometry(3.9, 0.04, 0.05)), kitLedMat);
+  kitLedStrip.position.set(5.2, 1.85, 6.08);
+  scene.add(stoveTop, cookPot, sinkMesh, kitLedStrip);
 
-  // Hinged Wardrobe (left-back corner)
+  // Modern Dark Espresso 3-Tier Wide Wardrobe (matching attached Wardrobe reference!)
   const wardrobe = new THREE.Group();
   wardrobe.position.set(-1.3, 0, -5.85);
-  const wBody = new THREE.Mesh(track(new THREE.BoxGeometry(2.2, 2.45, 0.85)), woodDarkMat);
+  const espressoMat = track(new THREE.MeshStandardMaterial({ color: 0x261f1b, roughness: 0.48, metalness: 0.14 }));
+  const charcoalDrawerMat = track(new THREE.MeshStandardMaterial({ color: 0x16171a, roughness: 0.36, metalness: 0.32 }));
+  const chromeBarMat = track(new THREE.MeshStandardMaterial({ color: 0xd4d4d8, roughness: 0.22, metalness: 0.92 }));
+  const wBody = new THREE.Mesh(track(new THREE.BoxGeometry(2.45, 2.45, 0.85)), espressoMat);
   wBody.position.y = 1.225;
   wardrobe.add(wBody);
   const wInside = new THREE.Mesh(
-    track(new THREE.PlaneGeometry(1.9, 2.2)),
+    track(new THREE.PlaneGeometry(2.15, 2.2)),
     track(new THREE.MeshBasicMaterial({ color: 0x1e293b }))
   );
   wInside.position.set(0, 1.225, 0.435);
   wardrobe.add(wInside);
-  const wDoorLPivot = new THREE.Group();
-  wDoorLPivot.position.set(-1.05, 0, 0.44);
-  const wDoorL = new THREE.Mesh(
-    track(new THREE.BoxGeometry(1.04, 2.35, 0.08)),
-    track(new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.55 }))
+  const wLedMat = track(
+    new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.08 })
   );
-  wDoorL.position.set(0.52, 1.22, 0);
-  wDoorLPivot.add(wDoorL);
+  const wLedBar = new THREE.Mesh(track(new THREE.BoxGeometry(2.05, 0.035, 0.05)), wLedMat);
+  wLedBar.position.set(0, 2.28, 0.42);
+  const wRail = new THREE.Mesh(track(new THREE.CylinderGeometry(0.022, 0.022, 2.02, 8)), chromeBarMat);
+  wRail.rotation.z = Math.PI / 2;
+  wRail.position.set(0, 2.05, 0.40);
+  wardrobe.add(wLedBar, wRail);
+  // Animated sliding lower drawers with sleek horizontal bar handles (local Y fixed!)
+  const wSlideDrawers: THREE.Mesh[] = [];
+  for (let row = 0; row < 3; row++) {
+    const dy = 0.38 + row * 0.4;
+    const dr = new THREE.Mesh(
+      track(new THREE.BoxGeometry(2.26, 0.34, 0.08)),
+      row === 1 ? charcoalDrawerMat : espressoMat
+    );
+    dr.position.set(0, dy, 0.45);
+    const handle = new THREE.Mesh(track(new THREE.BoxGeometry(0.95, 0.032, 0.045)), chromeBarMat);
+    handle.position.set(0.55, 0.08, 0.06);
+    dr.add(handle);
+    wardrobe.add(dr);
+    wSlideDrawers.push(dr);
+  }
+  const wDoorLPivot = new THREE.Group();
+  wDoorLPivot.position.set(-1.14, 0, 0.44);
+  const wDoorL = new THREE.Mesh(
+    track(new THREE.BoxGeometry(1.13, 1.02, 0.08)),
+    espressoMat
+  );
+  wDoorL.position.set(0.565, 1.9, 0);
+  const wHandleL = new THREE.Mesh(track(new THREE.BoxGeometry(0.45, 0.032, 0.045)), chromeBarMat);
+  wHandleL.position.set(0.84, 1.56, 0.055);
+  wDoorLPivot.add(wDoorL, wHandleL);
   const wDoorRPivot = new THREE.Group();
-  wDoorRPivot.position.set(1.05, 0, 0.44);
+  wDoorRPivot.position.set(1.14, 0, 0.44);
   const wDoorR = wDoorL.clone();
-  wDoorR.position.set(-0.52, 1.22, 0);
-  wDoorRPivot.add(wDoorR);
+  wDoorR.position.set(-0.565, 1.9, 0);
+  const wHandleR = new THREE.Mesh(track(new THREE.BoxGeometry(0.45, 0.032, 0.045)), chromeBarMat);
+  wHandleR.position.set(-0.84, 1.56, 0.055);
+  wDoorRPivot.add(wDoorR, wHandleR);
   wardrobe.add(wDoorLPivot, wDoorRPivot);
   scene.add(wardrobe);
+
+  // Subtle animated golden floating motes inside every house room
+  const dustGeo = track(new THREE.SphereGeometry(0.032, 6, 5));
+  const dustMat = track(
+    new THREE.MeshBasicMaterial({ color: 0xfef3c7, transparent: true, opacity: 0.45, depthWrite: false })
+  );
+  const houseDust: Array<{ mesh: THREE.Mesh; bx: number; by: number; bz: number; phase: number }> = [];
+  for (let di = 0; di < 18; di++) {
+    const dm = new THREE.Mesh(dustGeo, dustMat);
+    const bx = -6.2 + ((di * 3.7) % 12.4);
+    const by = 1.0 + ((di * 1.1) % 2.8);
+    const bz = -4.2 + ((di * 2.9) % 8.4);
+    dm.position.set(bx, by, bz);
+    scene.add(dm);
+    houseDust.push({ mesh: dm, bx, by, bz, phase: di * 0.65 });
+  }
 
   // === BATHROOM (right-back: vanity sink, toilet, shower/bathtub) ===
   const bathTile = new THREE.Mesh(
@@ -1753,8 +1848,37 @@ export function buildHouseInteriorScene(): HouseInteriorHandle {
       });
 
       wardrobeAnim += ((state.wardrobeOpen ? 1 : 0) - wardrobeAnim) * Math.min(1, dt * 5.5);
-      wDoorLPivot.rotation.y = -wardrobeAnim * 1.5;
-      wDoorRPivot.rotation.y = wardrobeAnim * 1.5;
+      wDoorLPivot.rotation.y = -wardrobeAnim * 1.45;
+      wDoorRPivot.rotation.y = wardrobeAnim * 1.45;
+      const idleDrawerPulse = Math.max(0, Math.sin(elapsed * 0.55)) * 0.045;
+      wSlideDrawers.forEach((dr, idx) => {
+        dr.position.z = 0.45 + wardrobeAnim * (idx === 1 ? 0.36 : 0.16) + (idx === 1 ? idleDrawerPulse : 0);
+      });
+      wLedMat.opacity = (state.lightsOn ? 0.22 : 0.06) + wardrobeAnim * 0.72;
+      artGlowMat.opacity = state.lightsOn ? 0.18 + Math.sin(elapsed * 1.6) * 0.08 : 0.05;
+      kitLedMat.opacity = state.lightsOn ? 0.72 + Math.sin(elapsed * 1.8) * 0.12 : 0.14;
+      // Animated stove glow & gently rising pot steam
+      burnerMat.opacity = 0.55 + 0.35 * Math.sin(elapsed * 4.2);
+      kitSteam.forEach((st, idx) => {
+        st.phase = (st.phase + dt * 0.45) % 1;
+        st.mesh.position.set(
+          4.05 + Math.sin(elapsed * 2 + idx) * 0.07,
+          1.28 + st.phase * 0.95,
+          5.8 + Math.cos(elapsed * 1.7 + idx) * 0.05,
+        );
+        st.mesh.scale.setScalar(0.55 + st.phase * 1.35);
+      });
+      kitDrawers.forEach((face, idx) => {
+        face.position.z = 5.32 - Math.max(0, Math.sin(elapsed * 0.55 + idx * 1.4)) * 0.05;
+      });
+      houseDust.forEach((d) => {
+        d.mesh.position.set(
+          d.bx + Math.sin(elapsed * 0.6 + d.phase) * 0.32,
+          d.by + Math.cos(elapsed * 0.45 + d.phase * 1.3) * 0.2,
+          d.bz + Math.sin(elapsed * 0.5 + d.phase * 0.9) * 0.26,
+        );
+      });
+      dustMat.opacity = state.lightsOn ? 0.36 + 0.16 * Math.sin(elapsed * 1.4) : 0.08;
 
       // Furniture visibility & TV Pro upgrade scale
       furnitureMeshes.forEach((mesh, id) => {

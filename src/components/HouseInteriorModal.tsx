@@ -1,5 +1,5 @@
 import { Car, Coffee, Home, Tv, X } from 'lucide-react';
-import { CAR_MAP, CAR_PHOTOS, HOUSES, SHOP_MAP } from '../game/data';
+import { CAR_MAP, CAR_PHOTOS, HOUSES, INTERIOR_MEDIA_GALLERY, SHOP_MAP } from '../game/data';
 import { formatSom } from '../game/rules';
 import type { HouseId, SaveState } from '../game/types';
 
@@ -95,6 +95,54 @@ export function HouseInteriorModal({
                 <p className="text-[11px] text-amber-100/90 leading-relaxed">
                   Issiq ko‘k choy, patir non va yumshoq ko‘rpachalar. Bu yerda biroz dam olib, reytingingiz va energiyangizni tiklashingiz mumkin!
                 </p>
+              </div>
+            </div>
+          </div>
+
+          {/* Attached 3D Furniture & Tashkent Relief Art Showcase */}
+          <div className="rounded-lg border border-amber-300/25 bg-[#231914] p-4">
+            <h3 className="text-sm font-bold text-amber-100 mb-2.5">
+              Uy jihozlari va 3D dekoratsiyalar
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="rounded-lg border border-white/10 bg-[#f4f4f5] p-2 text-slate-900">
+                <div className="h-24 flex items-center justify-center overflow-hidden">
+                  <img
+                    src={INTERIOR_MEDIA_GALLERY.wardrobe[0].src}
+                    alt="Zamonaviy 3-qavatli shkaf"
+                    className="w-full h-full object-contain"
+                  />
+                </div>
+                <div className="mt-1.5 text-[11px] font-bold flex items-center justify-between">
+                  <span>Zamonaviy shkaf</span>
+                  <span className="text-[10px] text-emerald-700">3D tortmali</span>
+                </div>
+              </div>
+              <div className="rounded-lg border border-white/10 bg-[#f4f4f5] p-2 text-slate-900">
+                <div className="h-24 flex items-center justify-center overflow-hidden">
+                  <img
+                    src={INTERIOR_MEDIA_GALLERY.kitchen[0].src}
+                    alt="U-shaklli oshxona garnituri"
+                    className="w-full h-full object-contain"
+                  />
+                </div>
+                <div className="mt-1.5 text-[11px] font-bold flex items-center justify-between">
+                  <span>Oshxona garnituri</span>
+                  <span className="text-[10px] text-amber-700">Animatsiyali</span>
+                </div>
+              </div>
+              <div className="rounded-lg border border-white/10 bg-[#f4f4f5] p-2 text-slate-900">
+                <div className="h-24 flex items-center justify-center overflow-hidden">
+                  <img
+                    src={INTERIOR_MEDIA_GALLERY.terraprinter[0].src}
+                    alt="Toshkent 3D relyef"
+                    className="w-full h-full object-contain"
+                  />
+                </div>
+                <div className="mt-1.5 text-[11px] font-bold flex items-center justify-between">
+                  <span>Toshkent relyefi</span>
+                  <span className="text-[10px] text-sky-700">Devor pannosi</span>
+                </div>
               </div>
             </div>
           </div>

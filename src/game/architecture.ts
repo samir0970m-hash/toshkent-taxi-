@@ -15,9 +15,24 @@ const HOUSE_STYLE_MAP: Record<HouseId, VillaStyle> = {
   xalqaro_biznes_loft: 'glass_residence',
   nest_one_penthouse: 'glass_residence',
   hilton_villa: 'modern_villa',
+  park_cottage: 'modern_villa',
+  park_villa: 'glass_residence',
+  madrid_casa: 'uzbek_mansion',
+  barcelona_villa: 'modern_villa',
+  dubai_marina_penthouse: 'glass_residence',
+  palm_jumeirah_villa: 'modern_villa',
 };
 
-const POOL_HOUSES = new Set<HouseId>(['qibray', 'hilton_villa', 'tashkentcity', 'nest_one_penthouse']);
+const POOL_HOUSES = new Set<HouseId>([
+  'qibray',
+  'hilton_villa',
+  'tashkentcity',
+  'nest_one_penthouse',
+  'park_villa',
+  'barcelona_villa',
+  'dubai_marina_penthouse',
+  'palm_jumeirah_villa',
+]);
 
 export interface BuiltVilla {
   group: THREE.Group;

@@ -39,46 +39,91 @@ interface GarageModalProps {
 type GarageTab = 'cars' | 'tuning' | 'visual' | 'aero';
 
 function CarSilhouetteBanner({ carId, color }: { carId: CarId; color: string }) {
-  const isHatch = carId === 'matiz' || carId === 'spark';
+  const isHatch = carId === 'matiz' || carId === 'spark' || carId === 'mini_cooper';
   const isSuv = carId === 'tracker';
   const isGelik = carId === 'gelik';
-  const isDark = color.toLowerCase() === '#1c2028';
+  const isGtr = carId === 'gtr_r35';
+  const isChiron = carId === 'bugatti_chiron';
+  const isPorsche = carId === 'porsche_911';
+  const isCharger = carId === 'charger_srt';
+  const isR34 = carId === 'skyline_r34';
+  const isSupra = carId === 'supra_mk4';
+  const isRaptor = carId === 'ranger_raptor';
+  const isM5 = carId === 'bmw_m5';
+  const isCyber = carId === 'cybertruck';
+  const isDark =
+    color.toLowerCase() === '#1c2028' ||
+    color.toLowerCase() === '#24303e' ||
+    color.toLowerCase() === '#3b2c4e' ||
+    color.toLowerCase() === '#1b2b5e';
+  const strokeCol = isDark ? '#94a3b8' : '#0f172a';
   return (
-    <div className="w-full h-24 rounded-md bg-gradient-to-b from-slate-800/90 to-slate-900/95 border border-white/10 flex items-center justify-center relative overflow-hidden">
-      <svg viewBox="0 0 120 48" className="w-36 h-16" aria-hidden="true">
+    <div className="w-full h-24 rounded-md bg-gradient-to-b from-slate-800/95 to-slate-950/95 border border-white/10 flex items-center justify-center relative overflow-hidden">
+      <svg viewBox="0 0 120 48" className="w-40 h-20" aria-hidden="true">
         {isGelik ? (
-          <path
-            d="M12 34 L12 12 L84 12 L89 21 L108 21 L108 34 Z"
-            fill={color}
-            stroke={isDark ? '#94a3b8' : '#0f172a'}
-            strokeWidth="2.2"
-          />
+          <path d="M12 34 L12 12 L84 12 L89 21 L108 21 L108 34 Z" fill={color} stroke={strokeCol} strokeWidth="2.2" />
+        ) : isCyber ? (
+          <>
+            <path d="M8 34 L10 21 L54 9 L114 23 L114 34 Z" fill={color} stroke="#94a3b8" strokeWidth="1.8" />
+            <line x1="10" y1="22" x2="22" y2="22" stroke="#ef4444" strokeWidth="2" />
+            <line x1="106" y1="23" x2="114" y2="23" stroke="#e0f2fe" strokeWidth="2" />
+          </>
+        ) : isRaptor ? (
+          <>
+            <path d="M8 34 L8 22 L42 22 L48 11 L82 11 L94 21 L112 22 L112 34 Z" fill={color} stroke={strokeCol} strokeWidth="2" />
+            <rect x="46" y="8" width="34" height="2.4" rx="1" fill="#0f172a" />
+            <rect x="26" y="18" width="18" height="4" fill="#1e293b" />
+          </>
+        ) : isChiron ? (
+          <>
+            <path d="M8 34 L12 24 L26 21 L44 13 L72 13 L94 23 L113 26 L113 34 Z" fill={color} stroke={strokeCol} strokeWidth="1.8" />
+            <path d="M8 34 L12 24 L26 21 L44 13 L58 13 L58 34 Z" fill="#14161a" />
+            <path d="M58 14 Q45 24 58 33" fill="none" stroke="#64748b" strokeWidth="1.6" />
+          </>
+        ) : isGtr || isR34 || isSupra ? (
+          <>
+            <path d="M9 34 L11 23 L22 21 L44 12 L74 12 L94 22 L112 25 L112 34 Z" fill={color} stroke="#94a3b8" strokeWidth="1.6" />
+            <rect x="6" y="13" width="12" height="2.4" rx="1" fill="#0f172a" stroke="#94a3b8" strokeWidth="0.6" />
+            <line x1="12" y1="15.4" x2="15" y2="22" stroke="#94a3b8" strokeWidth="1.4" />
+            <circle cx="10.5" cy="25.5" r="2" fill="#ef4444" />
+          </>
+        ) : isM5 ? (
+          <>
+            <path d="M8 34 L11 22 L28 20 L46 11 L78 11 L96 20 L113 23 L113 34 Z" fill={color} stroke={strokeCol} strokeWidth="1.8" />
+            <line x1="10" y1="24" x2="20" y2="24" stroke="#ef4444" strokeWidth="1.8" />
+          </>
+        ) : isPorsche ? (
+          <>
+            <path d="M10 34 L13 23 L28 19 Q50 9 74 14 L96 22 L112 26 L112 34 Z" fill={color} stroke="#94a3b8" strokeWidth="1.6" />
+            <line x1="10" y1="26" x2="18" y2="26" stroke="#ef4444" strokeWidth="1.8" strokeLinecap="round" />
+          </>
+        ) : isCharger ? (
+          <>
+            <path d="M7 34 L9 22 L28 20 L46 11 L78 11 L96 21 L114 23 L114 34 Z" fill={color} stroke={strokeCol} strokeWidth="1.8" />
+            <rect x="6" y="18" width="9" height="2.2" rx="0.8" fill="#0f172a" />
+          </>
         ) : isHatch ? (
-          <path
-            d="M14 34 L18 22 L38 11 L78 11 L96 22 L106 25 L106 34 Z"
-            fill={color}
-            stroke={isDark ? '#94a3b8' : '#0f172a'}
-            strokeWidth="2.2"
-          />
+          <>
+            <path d="M14 34 L18 22 L38 11 L78 11 L96 22 L106 25 L106 34 Z" fill={color} stroke={strokeCol} strokeWidth="2" />
+            {carId === 'mini_cooper' && (
+              <>
+                <path d="M35 12 L80 12 L76 16 L33 16 Z" fill="#0b0d12" />
+                <rect x="16" y="11" width="9" height="2.5" rx="1" fill="#0b0d12" />
+              </>
+            )}
+          </>
         ) : isSuv ? (
-          <path
-            d="M10 34 L12 18 L24 9 L82 9 L96 20 L110 23 L110 34 Z"
-            fill={color}
-            stroke={isDark ? '#94a3b8' : '#0f172a'}
-            strokeWidth="2.2"
-          />
+          <path d="M10 34 L12 18 L24 9 L82 9 L96 20 L110 23 L110 34 Z" fill={color} stroke={strokeCol} strokeWidth="2.2" />
         ) : (
-          <path
-            d="M8 34 L12 22 L30 19 L46 10 L82 10 L96 21 L112 24 L112 34 Z"
-            fill={color}
-            stroke={isDark ? '#94a3b8' : '#0f172a'}
-            strokeWidth="2.2"
-          />
+          <path d="M8 34 L12 22 L30 19 L46 10 L82 10 L96 21 L112 24 L112 34 Z" fill={color} stroke={strokeCol} strokeWidth="2.2" />
         )}
         <circle cx="30" cy="35" r="8" fill="#1e293b" stroke="#cbd5e1" strokeWidth="2" />
         <circle cx="88" cy="35" r="8" fill="#1e293b" stroke="#cbd5e1" strokeWidth="2" />
         <rect x="52" y="5" width="14" height="5" rx="2" fill="#facc15" />
       </svg>
+      <span className="absolute bottom-1.5 right-2 text-[9px] font-bold uppercase tracking-wider text-slate-400">
+        3D Model
+      </span>
     </div>
   );
 }
@@ -104,7 +149,7 @@ function CarPhotoBanner({
   const current = photos[safeIdx];
 
   return (
-    <div className="w-full h-24 rounded-md bg-white border border-slate-300/70 relative overflow-hidden flex items-center justify-center group">
+    <div className="w-full h-24 rounded-md bg-[#f4f4f5] border border-slate-300/70 relative overflow-hidden flex items-center justify-center group">
       <img
         src={current.src}
         alt={`${name} — ${current.label}`}
@@ -268,7 +313,7 @@ export function GarageModal({
               {' · '}
               {save.ownedCars.length}/{CARS.length} mashina
               {' · '}
-              12 ta real foto
+              {Object.values(CAR_PHOTO_GALLERY).reduce((sum, list) => sum + (list?.length ?? 0), 0)} ta real foto
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -892,8 +937,10 @@ export function GarageModal({
           const currentTuning = getCarVisualTuning(save, selectedTuneCar.id);
           const spoilerOpts = VISUAL_TUNING_OPTIONS.spoiler;
           const underglowOpts = VISUAL_TUNING_OPTIONS.underglow;
+          const rimOpts = VISUAL_TUNING_OPTIONS.rims;
           const activeUnderglowOpt =
             underglowOpts.find((o) => o.id === currentTuning.underglow) ?? underglowOpts[0];
+          const activeRimOpt = rimOpts.find((o) => o.id === currentTuning.rims) ?? rimOpts[0];
           const isRainbow = currentTuning.underglow === 'rainbow';
           const underglowBarBg = isRainbow
             ? 'linear-gradient(90deg, #ef4444, #f59e0b, #10b981, #06b6d4, #8b5cf6, #ec4899)'
@@ -970,8 +1017,10 @@ export function GarageModal({
                       stroke="#334155"
                       strokeWidth="1.6"
                     />
-                    <circle cx="32" cy="31" r="7" fill="#0f172a" stroke="#cbd5e1" strokeWidth="1.8" />
-                    <circle cx="88" cy="31" r="7" fill="#0f172a" stroke="#cbd5e1" strokeWidth="1.8" />
+                    <circle cx="32" cy="31" r="7" fill="#0f172a" stroke={activeRimOpt.swatch} strokeWidth="2.2" />
+                    <circle cx="32" cy="31" r="2.6" fill={activeRimOpt.swatch} />
+                    <circle cx="88" cy="31" r="7" fill="#0f172a" stroke={activeRimOpt.swatch} strokeWidth="2.2" />
+                    <circle cx="88" cy="31" r="2.6" fill={activeRimOpt.swatch} />
                   </svg>
                   <div
                     className="w-36 h-2.5 rounded-full -mt-1.5 transition-all duration-300"
@@ -1091,6 +1140,57 @@ export function GarageModal({
                             <span className="text-xs font-bold truncate">{opt.label}</span>
                           </div>
                           <span className="font-mono text-[11px] text-cyan-200 tabular-nums shrink-0">
+                            {isActive ? 'Faol' : opt.price === 0 ? 'Bepul' : formatSom(opt.price)}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Wheel Rim Upgrades */}
+                <div className="rounded-xl border border-white/12 bg-[#122036] p-4 space-y-3 lg:col-span-2">
+                  <div>
+                    <h4 className="text-xs font-extrabold uppercase tracking-wider text-amber-300">
+                      Disklar (Wheel Rim Upgrades)
+                    </h4>
+                    <p className="text-[11px] text-slate-400 mt-0.5">
+                      Xrom, 24K Oltin, Bronza Alloy va Karbon disklar real 3D g‘ildiraklarda darhol yangilanadi
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
+                    {rimOpts.map((opt) => {
+                      const isActive = currentTuning.rims === opt.id;
+                      const canBuy = isActive || save.money >= opt.price;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          data-testid={`aero-rim-${opt.id}`}
+                          disabled={!canBuy}
+                          onClick={() => {
+                            onUiClick?.();
+                            onBuyVisualTuning?.(selectedTuneCar.id, 'rims', opt.id);
+                          }}
+                          className={`flex flex-col items-center justify-between gap-2 rounded-lg border px-2.5 py-2.5 text-center transition-colors cursor-pointer ${
+                            isActive
+                              ? 'border-[#facc15] bg-amber-500/20 text-white'
+                              : canBuy
+                                ? 'border-white/10 bg-[#0b1526] text-slate-200 hover:border-amber-400/50'
+                                : 'border-white/5 bg-[#09111f] text-slate-500 cursor-not-allowed'
+                          }`}
+                        >
+                          <span
+                            className="w-8 h-8 rounded-full border-2 border-slate-500 flex items-center justify-center shadow-inner"
+                            style={{ backgroundColor: '#0f172a' }}
+                          >
+                            <span
+                              className="w-5 h-5 rounded-full border-2"
+                              style={{ borderColor: opt.swatch, backgroundColor: `${opt.swatch}44` }}
+                            />
+                          </span>
+                          <span className="text-[11px] font-bold leading-tight">{opt.label}</span>
+                          <span className="font-mono text-[10px] text-[#facc15] tabular-nums">
                             {isActive ? 'Faol' : opt.price === 0 ? 'Bepul' : formatSom(opt.price)}
                           </span>
                         </button>

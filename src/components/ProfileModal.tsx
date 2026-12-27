@@ -1,9 +1,14 @@
 import { useState } from 'react';
-import { CheckCircle2, Download, LogOut, Save, ShieldCheck, User as UserIcon, X } from 'lucide-react';
+import { CheckCircle2, Cloud, Download, LogOut, Save, ShieldCheck, User as UserIcon, X } from 'lucide-react';
 import {
+  PLAYER_AGE_MAX,
+  PLAYER_AGE_MIN,
   PLAYER_NAME_MAX,
   formatShortPlayerId,
+  getAgeGroupLabelUz,
   getCharacterLabelUz,
+  isKidAge,
+  validatePlayerAge,
   validatePlayerName,
   type CharacterGender,
 } from '../game/profileRules';
@@ -14,8 +19,11 @@ interface ProfileModalProps {
   photoURL: string | null;
   playerName: string;
   characterType: CharacterGender;
+  playerAge: number;
   isGoogleLinked: boolean;
-  onSaveProfile: (nextName: string, nextGender: CharacterGender) => Promise<void>;
+  cloudSyncedLabel?: string;
+  onSaveProfile: (nextName: string, nextGender: CharacterGender, nextAge: number) => Promise<void>;
+  onSyncCloudNow?: () => Promise<void>;
   onExportCharacterGlb: (gender: CharacterGender) => void;
   onLogout: () => void;
   onGoogleLogin: () => void;
@@ -28,8 +36,11 @@ export function ProfileModal({
   photoURL,
   playerName,
   characterType,
+  playerAge,
   isGoogleLinked,
+  cloudSyncedLabel,
   onSaveProfile,
+  onSyncCloudNow,
   onExportCharacterGlb,
   onLogout,
   onGoogleLogin,
@@ -37,9 +48,17 @@ export function ProfileModal({
 }: ProfileModalProps) {
   const [nameDraft, setNameDraft] = useState(playerName);
   const [genderDraft, setGenderDraft] = useState<CharacterGender>(characterType);
+  const [ageDraft, setAgeDraft] = useState<string>(String(playerAge));
   const [saving, setSaving] = useState(false);
+  const [syncing, setSyncing] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [savedNotice, setSavedNotice] = useState(false);
+
+  const numericAge = Number(ageDraft);
+  const safeAge = Number.isFinite(numericAge)
+    ? Math.max(PLAYER_AGE_MIN, Math.min(PLAYER_AGE_MAX, Math.round(numericAge)))
+    : playerAge;
+  const kidMode = isKidAge(safeAge);
 
   const handleSave = async () => {
     const check = validatePlayerName(nameDraft);
@@ -47,10 +66,15 @@ export function ProfileModal({
       setErr(check.reason ?? 'Ism noto‘g‘ri.');
       return;
     }
+    const ageCheck = validatePlayerAge(ageDraft);
+    if (!ageCheck.ok) {
+      setErr(ageCheck.reason ?? 'Yosh noto‘g‘ri.');
+      return;
+    }
     setErr(null);
     setSaving(true);
     try {
-      await onSaveProfile(nameDraft.trim(), genderDraft);
+      await onSaveProfile(nameDraft.trim(), genderDraft, ageCheck.age ?? 18);
       setSavedNotice(true);
       window.setTimeout(() => setSavedNotice(false), 1800);
     } catch (e) {
@@ -82,7 +106,6 @@ export function ProfileModal({
         </div>
 
         <div className="space-y-4 p-5">
-          {/* Header identity card */}
           <div className="flex items-center gap-3.5 rounded-2xl border border-white/10 bg-white/[0.04] p-3.5">
             {photoURL ? (
               <img
@@ -98,20 +121,19 @@ export function ProfileModal({
             <div className="min-w-0 flex-1">
               <div className="truncate text-base font-black">{playerName}</div>
               <div className="text-[11px] font-bold text-amber-300">
-                ID: {formatShortPlayerId(userId)} · {getCharacterLabelUz(characterType)}
+                ID: {formatShortPlayerId(userId)} · {playerAge} yosh · {getCharacterLabelUz(characterType)}
               </div>
               <div className="mt-0.5 flex items-center gap-1 text-[11px] text-emerald-300">
                 <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
                 <span className="truncate">
                   {isGoogleLinked
                     ? `Google ulangan (${googleEmail ?? 'tasdiqlangan'})`
-                    : 'Mahalliy / Demo rejim'}
+                    : 'Mahalliy rejim (Google ulansa bulutda saqlanadi)'}
                 </span>
               </div>
             </div>
           </div>
 
-          {/* Edit name */}
           <div>
             <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
               O‘yindagi ism
@@ -129,7 +151,36 @@ export function ProfileModal({
             />
           </div>
 
-          {/* Switch rigged 3D character gender */}
+          {/* Age input */}
+          <div>
+            <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+              Yoshingiz (12 yosh va undan kichik = Kichkina bola 3D)
+            </label>
+            <div className="mt-1.5 flex items-center gap-2.5">
+              <input
+                type="number"
+                data-testid="profile-age-input"
+                min={PLAYER_AGE_MIN}
+                max={PLAYER_AGE_MAX}
+                value={ageDraft}
+                onChange={(e) => {
+                  setAgeDraft(e.target.value);
+                  setErr(null);
+                }}
+                className="w-24 rounded-xl border border-white/15 bg-[#050b18] px-3 py-2 text-center text-sm font-black text-white outline-none focus:border-sky-400"
+              />
+              <div
+                className={`flex-1 rounded-xl border px-3 py-2 text-xs font-bold ${
+                  kidMode
+                    ? 'border-emerald-400/45 bg-emerald-500/15 text-emerald-200'
+                    : 'border-sky-400/35 bg-sky-500/10 text-sky-200'
+                }`}
+              >
+                {getAgeGroupLabelUz(safeAge)}
+              </div>
+            </div>
+          </div>
+
           <div>
             <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
               3D Personaj turi
@@ -162,11 +213,11 @@ export function ProfileModal({
           {savedNotice && (
             <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-300">
               <CheckCircle2 className="h-4 w-4" />
-              Profil muvaffaqiyatli saqlandi!
+              Profil va yoshingiz saqlandi!
             </div>
           )}
 
-          <div className="flex gap-2.5">
+          <div className="flex gap-2">
             <button
               type="button"
               data-testid="profile-save-btn"
@@ -177,16 +228,35 @@ export function ProfileModal({
               <Save className="h-4 w-4" />
               {saving ? 'Saqlanmoqda...' : 'Saqlash'}
             </button>
+            {isGoogleLinked && onSyncCloudNow && (
+              <button
+                type="button"
+                disabled={syncing}
+                onClick={async () => {
+                  setSyncing(true);
+                  await onSyncCloudNow();
+                  setSyncing(false);
+                }}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-sky-400/40 bg-sky-500/15 px-3 py-2.5 text-xs font-bold text-sky-200 hover:bg-sky-500/25 cursor-pointer"
+              >
+                <Cloud className="h-4 w-4" />
+                {syncing ? '...' : 'Bulut'}
+              </button>
+            )}
             <button
               type="button"
               data-testid="profile-export-glb-btn"
               onClick={() => onExportCharacterGlb(genderDraft)}
-              className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-3.5 py-2.5 text-xs font-bold text-emerald-200 hover:bg-emerald-500/25 cursor-pointer"
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-3 py-2.5 text-xs font-bold text-emerald-200 hover:bg-emerald-500/25 cursor-pointer"
             >
               <Download className="h-4 w-4" />
               GLB
             </button>
           </div>
+
+          {cloudSyncedLabel && (
+            <div className="text-center text-[11px] text-emerald-300/80">{cloudSyncedLabel}</div>
+          )}
 
           <div className="border-t border-white/10 pt-3">
             {isGoogleLinked ? (

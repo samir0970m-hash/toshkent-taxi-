@@ -27,8 +27,8 @@ export interface FacilityZone {
 
 export const CAR_WASH_PRICE = 25000;
 export const CAR_WASH_DURATION_SEC = 10.5;
-export const CITY_SPEED_LIMIT_KMH = 60;
-export const HIGHWAY_SPEED_LIMIT_KMH = 100;
+export const CITY_SPEED_LIMIT_KMH = 180;
+export const HIGHWAY_SPEED_LIMIT_KMH = 180;
 export const AMBULANCE_REWARD_BASE = 85000;
 
 export const CAR_WASH_ZONE: FacilityZone = {
@@ -92,15 +92,16 @@ export const RESERVED_FACILITY_BOXES: Array<{ x: number; z: number; halfW: numbe
   { id: 'gym_football', x: -65, z: 68, halfW: 30, halfD: 40 },
   { id: 'airport_runway', x: 325, z: 486, halfW: 118, halfD: 28 },
   { id: 'prison_complex', x: -325, z: 325, halfW: 38, halfD: 34 },
+  { id: 'auto_repair', x: 195, z: 65, halfW: 24, halfD: 22 },
 ];
 
 export const SPEED_LIMIT_SIGN_SPOTS: Array<{ x: number; z: number; limit: number; rotY: number }> = [
-  { x: 12, z: 42, limit: 60, rotY: Math.PI },
-  { x: -12, z: 160, limit: 60, rotY: 0 },
-  { x: 42, z: 12, limit: 60, rotY: -Math.PI / 2 },
-  { x: 115, z: 12, limit: 60, rotY: -Math.PI / 2 },
-  { x: -115, z: 160, limit: 60, rotY: 0 },
-  { x: 600, z: 13, limit: 100, rotY: -Math.PI / 2 },
+  { x: 12, z: 42, limit: 180, rotY: Math.PI },
+  { x: -12, z: 160, limit: 180, rotY: 0 },
+  { x: 42, z: 12, limit: 180, rotY: -Math.PI / 2 },
+  { x: 115, z: 12, limit: 180, rotY: -Math.PI / 2 },
+  { x: -115, z: 160, limit: 180, rotY: 0 },
+  { x: 600, z: 13, limit: 180, rotY: -Math.PI / 2 },
 ];
 
 export function createIdleCarWashState(): CarWashState {
@@ -398,4 +399,5 @@ export const SMARTPHONE_POIS: SmartphonePoi[] = [
   { id: 'fargona', label: 'Farg‘ona Markazi', category: 'city', x: 1805, z: 0, color: '#fbbf24', emoji: '🌳' },
   { id: 'prison', label: 'Qamoqxona', category: 'facility', x: -325, z: 292, color: '#ef4444', emoji: '🚔' },
   { id: 'amerika', label: 'Amerika · Nyu-York', category: 'city', x: 1800, z: 1080, color: '#6366f1', emoji: '🗽' },
+  { id: 'auto_repair', label: 'Ustaxona (Avto Servis)', category: 'service', x: 195, z: 65, color: '#f59e0b', emoji: '🔧' },
 ];

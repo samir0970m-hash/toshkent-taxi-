@@ -45,7 +45,7 @@ export interface TashkentWorldHandle {
   fountainDrops: THREE.Mesh[];
   waterTex: THREE.CanvasTexture;
   updateOwnedHouses: (owned: HouseId[]) => void;
-  updateEnvironment: (elapsed: number, nightFactor: number) => void;
+  updateEnvironment: (elapsed: number, nightFactor: number, weather?: 'clear' | 'rain' | 'snow') => void;
   updateInteractiveWorld: (elapsed: number, playerX: number, playerZ: number, dt: number) => void;
   updateTrafficLights: (ew: SignalColor, ns: SignalColor) => void;
   setWeatherSurface: (weather: WeatherMode) => void;
@@ -2429,7 +2429,7 @@ export function buildTashkentWorld(textures: ProceduralTextureSet): TashkentWorl
     }
   };
 
-  const updateEnvironment = (elapsed: number, nightFactor: number) => {
+  const updateEnvironment = (elapsed: number, nightFactor: number, weather: 'clear' | 'rain' | 'snow' = 'clear') => {
     textures.water.offset.y = (elapsed * 0.09) % 1;
     beaconLightMat.emissiveIntensity = 1.2 + Math.sin(elapsed * 4.8) * 1.2;
 
@@ -2504,11 +2504,16 @@ export function buildTashkentWorld(textures: ProceduralTextureSet): TashkentWorl
     // Animated tower elevator gliding up & down
     elevatorCab.position.y = 4.5 + (0.5 + 0.5 * Math.sin(elapsed * 0.55)) * 46;
 
-    // Gentle wind sway on all 6 hero Uzbek tree species
+    // Dynamic gusty wind sway on all hero Uzbek tree species (reacts strongly to rain/snow & wind gusts!)
+    const gustWave = 0.5 + 0.5 * Math.sin(elapsed * 0.45) * Math.sin(elapsed * 0.23 + 1.1);
+    const windMult = weather === 'rain' ? 2.6 : weather === 'snow' ? 2.05 : 1.0 + gustWave * 1.35;
+    const windFreq = weather === 'rain' ? 2.4 : weather === 'snow' ? 2.0 : 1.5 + gustWave * 0.55;
+    const baseLean = (weather === 'rain' ? 0.055 : 0.022) + gustWave * 0.032;
     for (const st of swayingCrowns) {
-      const sway = Math.sin(elapsed * 1.45 + st.phase);
-      st.crown.rotation.z = sway * 0.048;
-      st.crown.rotation.x = Math.cos(elapsed * 1.08 + st.phase) * 0.032;
+      const sway = Math.sin(elapsed * windFreq + st.phase);
+      const flutter = Math.sin(elapsed * 4.2 + st.phase * 2.1) * 0.014 * windMult;
+      st.crown.rotation.z = baseLean + sway * 0.058 * windMult + flutter;
+      st.crown.rotation.x = Math.cos(elapsed * (windFreq * 0.78) + st.phase) * 0.038 * windMult;
     }
   };
 

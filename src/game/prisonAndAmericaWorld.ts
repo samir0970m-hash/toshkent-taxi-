@@ -5,6 +5,8 @@ import {
   PRISON_ZONE,
   YPX_INTERSECTION_POSTS,
 } from './prisonAndWorldRules';
+import type { ProceduralTextureSet } from './textures';
+import { buildCobaltPoliceVehicle } from './vehicles';
 
 export interface PrisonAndAmericaHandle {
   group: THREE.Group;
@@ -156,6 +158,143 @@ function buildHumanoidNpc(
   return { group, leftLeg, rightLeg, leftArm, rightArm };
 }
 
+export interface PoliceOfficerRig {
+  group: THREE.Group;
+  torso: THREE.Group;
+  head: THREE.Group;
+  leftLeg: THREE.Group;
+  rightLeg: THREE.Group;
+  leftArm: THREE.Group;
+  rightArm: THREE.Group;
+  radioLedMat: THREE.MeshBasicMaterial;
+  cuffRing: THREE.Mesh;
+}
+
+/**
+ * High-detail YPX Police Officer matching the attached uniform references:
+ * dark slate-navy tactical uniform, neon-lime reflective vest with double silver stripes,
+ * shoulder radio + antenna + blinking LED, utility belt w/ pouches, white peaked cap w/ badge,
+ * white traffic gloves, and black combat boots.
+ */
+export function buildPoliceOfficerRig(mintVest = false): PoliceOfficerRig {
+  const group = new THREE.Group();
+  const navyMat = new THREE.MeshStandardMaterial({ color: 0x1e2533, roughness: 0.62, metalness: 0.08 });
+  const vestHex = mintVest ? 0xcbe830 : 0xc8e620;
+  const vestMat = new THREE.MeshStandardMaterial({
+    color: vestHex,
+    emissive: vestHex,
+    emissiveIntensity: 0.24,
+    roughness: 0.36,
+    metalness: 0.14,
+  });
+  const reflectMat = new THREE.MeshStandardMaterial({
+    color: 0xe2e8f0,
+    emissive: 0xcbd5e1,
+    emissiveIntensity: 0.28,
+    roughness: 0.25,
+    metalness: 0.72,
+  });
+  const skinMat = new THREE.MeshStandardMaterial({ color: 0xd9a788, roughness: 0.68 });
+  const capMat = new THREE.MeshStandardMaterial({ color: 0xd8dde4, roughness: 0.42 });
+  const gloveMat = new THREE.MeshStandardMaterial({ color: 0xe2eaf2, roughness: 0.55 });
+  const bootMat = new THREE.MeshStandardMaterial({ color: 0x14181f, roughness: 0.42, metalness: 0.25 });
+  const beltMat = new THREE.MeshStandardMaterial({ color: 0x0f1218, roughness: 0.5, metalness: 0.35 });
+
+  // Pivoted Legs + Combat Boots
+  const makeLeg = (sx: number) => {
+    const leg = new THREE.Group();
+    leg.position.set(sx, 0.78, 0);
+    const pants = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.62, 0.24), navyMat);
+    pants.position.y = -0.31;
+    const boot = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.22, 0.32), bootMat);
+    boot.position.set(0, -0.67, 0.05);
+    leg.add(pants, boot);
+    return leg;
+  };
+  const leftLeg = makeLeg(-0.15);
+  const rightLeg = makeLeg(0.15);
+  group.add(leftLeg, rightLeg);
+
+  // Breathing Torso Group + Reflective Vest + Double Stripes + Utility Belt + Radio
+  const torso = new THREE.Group();
+  torso.position.set(0, 1.12, 0);
+  const jacket = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.76, 0.32), navyMat);
+  const collar = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.14, 0.18), new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.6 }));
+  collar.position.set(0, 0.34, 0.09);
+  const tie = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.26, 0.05), navyMat);
+  tie.position.set(0, 0.2, 0.18);
+  const vest = new THREE.Mesh(new THREE.BoxGeometry(0.59, 0.48, 0.35), vestMat);
+  vest.position.set(0, 0.04, 0);
+  const stripeTop = new THREE.Mesh(new THREE.BoxGeometry(0.605, 0.065, 0.365), reflectMat);
+  stripeTop.position.set(0, -0.02, 0);
+  const stripeBot = stripeTop.clone();
+  stripeBot.position.y = -0.14;
+  // Vest chest pocket
+  const vestPocket = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.16, 0.05), vestMat);
+  vestPocket.position.set(-0.14, 0.08, 0.185);
+  // Utility Belt + Pouches + Holster
+  const belt = new THREE.Mesh(new THREE.BoxGeometry(0.61, 0.1, 0.36), beltMat);
+  belt.position.set(0, -0.25, 0);
+  for (const px of [-0.24, 0.24]) {
+    const pouch = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.16, 0.14), beltMat);
+    pouch.position.set(px, -0.26, 0.18);
+    torso.add(pouch);
+  }
+  const holster = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.24, 0.14), beltMat);
+  holster.position.set(-0.33, -0.34, 0);
+  // Shoulder Walkie-Talkie Radio + Antenna + Blinking LED
+  const radioBody = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.18, 0.07), beltMat);
+  radioBody.position.set(-0.22, 0.28, 0.19);
+  const radioAnt = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.01, 0.22, 6), beltMat);
+  radioAnt.position.set(-0.22, 0.45, 0.19);
+  const radioLedMat = new THREE.MeshBasicMaterial({ color: 0x22c55e });
+  const radioLed = new THREE.Mesh(new THREE.SphereGeometry(0.022, 6, 6), radioLedMat);
+  radioLed.position.set(-0.22, 0.35, 0.228);
+  torso.add(jacket, collar, tie, vest, stripeTop, stripeBot, vestPocket, belt, holster, radioBody, radioAnt, radioLed);
+  group.add(torso);
+
+  // Head + White Peaked Police Cap + Silver Emblem
+  const head = new THREE.Group();
+  head.position.set(0, 1.72, 0);
+  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.21, 12, 10), skinMat);
+  const capCrown = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.22, 0.15, 14), capMat);
+  capCrown.position.y = 0.17;
+  const capBand = new THREE.Mesh(new THREE.CylinderGeometry(0.225, 0.225, 0.055, 14), reflectMat);
+  capBand.position.y = 0.12;
+  const capBrim = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.035, 0.22), bootMat);
+  capBrim.position.set(0, 0.09, 0.18);
+  const capBadge = new THREE.Mesh(new THREE.OctahedronGeometry(0.045, 0), reflectMat);
+  capBadge.position.set(0, 0.19, 0.235);
+  head.add(skull, capCrown, capBand, capBrim, capBadge);
+  group.add(head);
+
+  // Pivoted Arms + White Traffic Gloves
+  const makeArm = (sx: number) => {
+    const arm = new THREE.Group();
+    arm.position.set(sx, 1.42, 0);
+    const sleeve = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.52, 0.18), navyMat);
+    sleeve.position.y = -0.24;
+    const glove = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 0.16), gloveMat);
+    glove.position.y = -0.56;
+    arm.add(sleeve, glove);
+    return arm;
+  };
+  const leftArm = makeArm(-0.39);
+  const rightArm = makeArm(0.39);
+  group.add(leftArm, rightArm);
+
+  // Handcuff ring (shown only on arresting escort officer)
+  const cuffRing = new THREE.Mesh(
+    new THREE.TorusGeometry(0.15, 0.03, 8, 16),
+    new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.92, roughness: 0.2 }),
+  );
+  cuffRing.position.set(-0.56, 1.04, 0.22);
+  cuffRing.visible = false;
+  group.add(cuffRing);
+
+  return { group, torso, head, leftLeg, rightLeg, leftArm, rightArm, radioLedMat, cuffRing };
+}
+
 function buildPoliceHelicopter(): {
   group: THREE.Group;
   mainRotor: THREE.Group;
@@ -239,7 +378,7 @@ function buildPoliceHelicopter(): {
   return { group, mainRotor, tailRotor, strobeRed, strobeBlue, beam };
 }
 
-export function buildPrisonAndAmericaWorld(): PrisonAndAmericaHandle {
+export function buildPrisonAndAmericaWorld(textures?: ProceduralTextureSet): PrisonAndAmericaHandle {
   const group = new THREE.Group();
   const colliders: BuildingCollider[] = [];
   const texturesToDispose: THREE.Texture[] = [];
@@ -446,15 +585,16 @@ export function buildPrisonAndAmericaWorld(): PrisonAndAmericaHandle {
   group.add(heli1.group, heli2.group);
 
   // =========================================================================
-  // 2. YPX INTERSECTION CHECKPOINTS & 3D ROAD BARRIERS
+  // 2. YPX INTERSECTION CHECKPOINTS, COBALT PATROL CARS & 3D ROAD BARRIERS
   // =========================================================================
   const ypxBarrierArms: THREE.Mesh[] = [];
-  const ypxOfficers: Array<ReturnType<typeof buildHumanoidNpc>> = [];
+  const ypxOfficers: PoliceOfficerRig[] = [];
+  const ypxCobaltCars: Array<{ redMat?: THREE.MeshStandardMaterial; blueMat?: THREE.MeshStandardMaterial; dispose: () => void }> = [];
   const stripeBarrierMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.45 });
   const coneMat = new THREE.MeshStandardMaterial({ color: 0xf97316, emissive: 0x7c2d12, emissiveIntensity: 0.25, roughness: 0.4 });
   const ypxSignTex = trackTex(makeCanvasSign('YPX', 'TO‘XTA · NAZORAT', '#0f172a', '#facc15'));
 
-  for (const post of YPX_INTERSECTION_POSTS) {
+  YPX_INTERSECTION_POSTS.forEach((post, postIdx) => {
     const pg = new THREE.Group();
     pg.position.set(post.x, 0, post.z);
     pg.rotation.y = post.rotY;
@@ -481,14 +621,36 @@ export function buildPrisonAndAmericaWorld(): PrisonAndAmericaHandle {
       pg.add(cone);
     }
 
-    // Clearly marked YPX Police Officer NPC
-    const officer = buildHumanoidNpc(0x0f172a, 0x0f172a, 0xf8fafc, 0xcbef05);
+    // High-detail YPX Police Officer NPC matching attached uniform PNGs!
+    const officer = buildPoliceOfficerRig(postIdx % 2 === 1);
     officer.group.position.set(-1.9, 0, 1.2);
+    // Give intersection officer a striped traffic baton in right hand
+    const baton = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.032, 0.032, 0.52, 8),
+      new THREE.MeshStandardMaterial({ color: 0xf8fafc, emissive: 0xef4444, emissiveIntensity: 0.35 }),
+    );
+    baton.position.set(0, -0.78, 0.14);
+    baton.rotation.x = Math.PI / 2.2;
+    officer.rightArm.add(baton);
     ypxOfficers.push(officer);
 
     pg.add(base, arm, signPost, signBoard, officer.group);
+
+    // Parked YPX Chevrolet Cobalt patrol car at every checkpoint!
+    if (textures && postIdx < 4) {
+      const cobaltRig = buildCobaltPoliceVehicle(textures);
+      cobaltRig.root.position.set(-4.6, 0, -2.6);
+      cobaltRig.root.rotation.y = Math.PI / 2;
+      pg.add(cobaltRig.root);
+      ypxCobaltCars.push({
+        redMat: cobaltRig.policeRedMat,
+        blueMat: cobaltRig.policeBlueMat,
+        dispose: cobaltRig.dispose,
+      });
+    }
+
     group.add(pg);
-  }
+  });
 
   // =========================================================================
   // 3. AMERICAN METROPOLIS DISTRICT (AMERIKA · NYU-YORK) at (1800, 1080)
@@ -602,13 +764,22 @@ export function buildPrisonAndAmericaWorld(): PrisonAndAmericaHandle {
   libertyTorch.position.set(2.4, 29.5, 0);
   usGroup.add(libertyPedestal, libertyBody, libertyTorch);
 
-  // American Suburban Houses (clapboard siding, porches, white picket fences, waving flags)
+  // American Suburban Houses (clapboard siding, porches, glowing windows, lanterns, chimney smoke, white picket fences, waving flags)
   const usFlags: THREE.Mesh[] = [];
+  const houseWindows: THREE.MeshBasicMaterial[] = [];
+  const houseSmoke: Array<{ mesh: THREE.Mesh; baseX: number; baseZ: number; phase: number }> = [];
+  const houseSmokeMat = new THREE.MeshBasicMaterial({
+    color: 0xe2e8f0,
+    transparent: true,
+    opacity: 0.42,
+    depthWrite: false,
+  });
+  materialsToDispose.push(houseSmokeMat);
   const houseColors = [0x3b82f6, 0x10b981, 0xfef3c7, 0xef4444, 0x8b5cf6, 0xf59e0b, 0x0ea5e9, 0xe2e8f0];
   for (let i = 0; i < 8; i++) {
     const col = i % 4;
     const row = Math.floor(i / 4);
-    const hx = -165 + col * 110 + (col >= 2 ? 0 : 0);
+    const hx = -165 + col * 110;
     const hz = 128 + row * 68;
     const hg = new THREE.Group();
     hg.position.set(hx, 0, hz);
@@ -632,6 +803,32 @@ export function buildPrisonAndAmericaWorld(): PrisonAndAmericaHandle {
     );
     roof.rotation.y = Math.PI / 4;
     roof.position.set(0, 10.2, 0);
+
+    // Warm animated front windows & porch lanterns
+    const winMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+    houseWindows.push(winMat);
+    materialsToDispose.push(winMat);
+    for (const wx of [-4.6, 4.6]) {
+      const win = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 2.2), winMat);
+      win.position.set(wx, 4.2, 6.08);
+      const lantern = new THREE.Mesh(new THREE.SphereGeometry(0.32, 8, 6), winMat);
+      lantern.position.set(wx * 0.48, 3.2, 6.45);
+      hg.add(win, lantern);
+    }
+
+    // Brick chimney + rising animated smoke puffs
+    const chimney = new THREE.Mesh(
+      new THREE.BoxGeometry(1.5, 3.4, 1.5),
+      new THREE.MeshStandardMaterial({ color: 0x7c2d12, roughness: 0.88 }),
+    );
+    chimney.position.set(4.2, 10.4, -2.0);
+    hg.add(chimney);
+    for (let si = 0; si < 2; si++) {
+      const sp = new THREE.Mesh(new THREE.SphereGeometry(0.62, 7, 6), houseSmokeMat);
+      sp.position.set(4.2, 12.6, -2.0);
+      hg.add(sp);
+      houseSmoke.push({ mesh: sp, baseX: 4.2, baseZ: -2.0, phase: (i * 0.19 + si * 0.5) % 1 });
+    }
 
     // Classic American front porch
     const porch = new THREE.Mesh(new THREE.BoxGeometry(12, 0.5, 4.2), new THREE.MeshStandardMaterial({ color: 0xf8fafc }));
@@ -667,10 +864,34 @@ export function buildPrisonAndAmericaWorld(): PrisonAndAmericaHandle {
   knockdownGroup.visible = false;
   const fallenNpc = buildHumanoidNpc(0x38bdf8, 0x1e293b, null);
   const doctorNpc = buildHumanoidNpc(0xf8fafc, 0x0ea5e9, 0xf8fafc, 0xef4444);
+  // White medkit bag with bright red cross in doctor's right hand
+  const medkit = new THREE.Mesh(
+    new THREE.BoxGeometry(0.42, 0.3, 0.22),
+    new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35 }),
+  );
+  medkit.position.set(0, -0.52, 0.12);
+  const medCrossH = new THREE.Mesh(
+    new THREE.BoxGeometry(0.22, 0.06, 0.25),
+    new THREE.MeshBasicMaterial({ color: 0xef4444 }),
+  );
+  const medCrossV = new THREE.Mesh(
+    new THREE.BoxGeometry(0.06, 0.22, 0.25),
+    new THREE.MeshBasicMaterial({ color: 0xef4444 }),
+  );
+  medkit.add(medCrossH, medCrossV);
+  doctorNpc.rightArm.add(medkit);
+  const healRing = new THREE.Mesh(
+    new THREE.RingGeometry(0.85, 1.25, 22),
+    new THREE.MeshBasicMaterial({ color: 0x34d399, transparent: true, opacity: 0.72, side: THREE.DoubleSide }),
+  );
+  healRing.rotation.x = -Math.PI / 2;
+  healRing.position.y = 0.08;
+  knockdownGroup.add(healRing);
   const sparkleMat = new THREE.MeshBasicMaterial({ color: 0xfde047 });
+  const healPlusMat = new THREE.MeshBasicMaterial({ color: 0x22c55e });
   const sparkles: THREE.Mesh[] = [];
   for (let i = 0; i < 8; i++) {
-    const sp = new THREE.Mesh(new THREE.OctahedronGeometry(0.26), sparkleMat);
+    const sp = new THREE.Mesh(new THREE.OctahedronGeometry(0.26), i % 2 === 0 ? sparkleMat : healPlusMat);
     sparkles.push(sp);
     knockdownGroup.add(sp);
   }
@@ -756,12 +977,25 @@ export function buildPrisonAndAmericaWorld(): PrisonAndAmericaHandle {
       heli2.strobeBlue.visible = Math.sin(elapsed * 10 + 1) <= 0;
       heli2.beam.visible = isNight || escapeAlert;
 
-      // YPX Barrier arms gentle animation & officers signaling
+      // YPX Barrier arms, realistic YPX officers breathing/waving/scanning & Cobalt LED strobe!
       ypxBarrierArms.forEach((arm, idx) => {
         arm.rotation.z = Math.sin(elapsed * 0.65 + idx) > 0.72 ? 0.35 : 0;
       });
       ypxOfficers.forEach((off, idx) => {
-        off.rightArm.rotation.z = 0.65 + Math.sin(elapsed * 3.8 + idx) * 0.5;
+        off.rightArm.rotation.z = 0.72 + Math.sin(elapsed * 3.8 + idx) * 0.48;
+        off.rightArm.rotation.x = -0.35 + Math.cos(elapsed * 2.2 + idx) * 0.22;
+        off.leftArm.rotation.x = Math.sin(elapsed * 1.3 + idx) * 0.1;
+        off.torso.position.y = 1.12 + Math.sin(elapsed * 2.1 + idx) * 0.018;
+        off.head.rotation.y = Math.sin(elapsed * 0.95 + idx * 1.4) * 0.42;
+        const ledOn = Math.sin(elapsed * 5.2 + idx) > 0.2;
+        off.radioLedMat.color.setHex(ledOn ? 0x22c55e : 0x052e16);
+      });
+      const ypxFlash = Math.sin(elapsed * 9.5) > 0;
+      ypxCobaltCars.forEach((cc) => {
+        if (cc.redMat && cc.blueMat) {
+          cc.redMat.emissiveIntensity = ypxFlash ? 3.2 : 0.28;
+          cc.blueMat.emissiveIntensity = ypxFlash ? 0.28 : 3.2;
+        }
       });
 
       // American Metropolis pulsing beacons, billboards, waving flags
@@ -775,8 +1009,21 @@ export function buildPrisonAndAmericaWorld(): PrisonAndAmericaHandle {
       usFlags.forEach((f, i) => {
         f.rotation.y = Math.sin(elapsed * 3.8 + i) * 0.28;
       });
+      houseWindows.forEach((wm, i) => {
+        const glow = isNight ? 0.92 + Math.sin(elapsed * 2.1 + i * 1.7) * 0.08 : 0.72 + Math.sin(elapsed * 1.1 + i) * 0.08;
+        wm.color.setRGB(glow, glow * 0.94, glow * (isNight ? 0.55 : 0.85));
+      });
+      houseSmoke.forEach((hs) => {
+        hs.phase = (hs.phase + dt * 0.24) % 1;
+        hs.mesh.position.set(
+          hs.baseX + Math.sin(elapsed * 1.4 + hs.phase * 6) * 0.65 + hs.phase * 1.6,
+          12.4 + hs.phase * 6.5,
+          hs.baseZ + Math.cos(elapsed * 1.2 + hs.phase * 4) * 0.45,
+        );
+        hs.mesh.scale.setScalar(0.55 + hs.phase * 1.85);
+      });
 
-      // Stylized bloodless cartoon NPC knockdown + Doctor arrival
+      // Stylized bloodless cartoon NPC knockdown + Doctor arrival with medkit tending & heal aura
       if (knockdownTimer > 0) {
         knockdownTimer -= dt;
         const p = Math.min(1, (5.5 - knockdownTimer) / 0.8);
@@ -784,17 +1031,31 @@ export function buildPrisonAndAmericaWorld(): PrisonAndAmericaHandle {
         fallenNpc.group.position.y = Math.sin(p * Math.PI) * 0.5;
         fallenNpc.group.scale.setScalar(knockdownTimer < 1 ? Math.max(0.01, knockdownTimer) : 1);
 
-        // Doctor walks in smoothly toward fallen NPC
-        doctorNpc.group.position.x = Math.max(1.3, doctorNpc.group.position.x - dt * 3.2);
+        // Doctor runs in smoothly toward fallen NPC, then kneels & tends them
+        const arrived = doctorNpc.group.position.x <= 1.38;
+        if (!arrived) {
+          doctorNpc.group.position.x = Math.max(1.32, doctorNpc.group.position.x - dt * 4.2);
+          const ds = Math.sin(elapsed * 9) * 0.55;
+          doctorNpc.leftLeg.rotation.x = ds;
+          doctorNpc.rightLeg.rotation.x = -ds;
+          doctorNpc.leftArm.rotation.x = -ds * 0.6;
+          doctorNpc.rightArm.rotation.x = ds * 0.4;
+          doctorNpc.group.position.y = 0;
+        } else {
+          doctorNpc.leftLeg.rotation.x = -0.45;
+          doctorNpc.rightLeg.rotation.x = -0.45;
+          doctorNpc.leftArm.rotation.x = -0.95 + Math.sin(elapsed * 8) * 0.25;
+          doctorNpc.rightArm.rotation.x = -0.75 + Math.cos(elapsed * 8) * 0.2;
+          doctorNpc.group.position.y = -0.22 + Math.sin(elapsed * 5) * 0.04;
+        }
         doctorNpc.group.rotation.y = -Math.PI / 2;
-        const ds = Math.sin(elapsed * 7) * 0.45;
-        doctorNpc.leftLeg.rotation.x = ds;
-        doctorNpc.rightLeg.rotation.x = -ds;
+        healRing.scale.setScalar(0.92 + Math.sin(elapsed * 6) * 0.14);
 
-        // Rotating cartoon sparkle stars above fallen NPC
+        // Rotating cartoon sparkle & green healing particles rising above fallen NPC
         sparkles.forEach((sp, i) => {
           const sa = elapsed * 5 + (i / sparkles.length) * Math.PI * 2;
-          sp.position.set(Math.cos(sa) * 1.2, 1.3 + Math.sin(elapsed * 4 + i) * 0.35, Math.sin(sa) * 1.2);
+          const ry = 0.8 + ((elapsed * 1.6 + i * 0.25) % 1.4);
+          sp.position.set(Math.cos(sa) * 1.25, ry, Math.sin(sa) * 1.25);
           sp.rotation.y = elapsed * 4;
         });
 
@@ -804,6 +1065,7 @@ export function buildPrisonAndAmericaWorld(): PrisonAndAmericaHandle {
       }
     },
     dispose: () => {
+      ypxCobaltCars.forEach((cc) => cc.dispose());
       texturesToDispose.forEach((t) => t.dispose());
       materialsToDispose.forEach((m) => m.dispose());
     },

@@ -24,6 +24,7 @@ import {
   MAFIA_PICKUP_VOICE,
   MAFIA_REWARD_SOM,
   OUTFITS,
+  PAINT_MAP,
   CAFE_ITEMS,
   LIFE_LOCATIONS,
   RED_LIGHT_FINE_SOM,
@@ -75,7 +76,30 @@ import { buildSamarkandAndLifeWorld, type SamarkandLifeWorldHandle } from './sam
 import { buildSamarqandBuxoroWorld, type SamarqandBuxoroHandle } from './samarqandBuxoroWorld';
 import { buildXivaAndLivingCity, type XivaAndLivingCityHandle } from './xivaAndLivingCity';
 import { buildCityFacilitiesWorld, type CityFacilitiesHandle } from './cityFacilitiesWorld';
-import { buildPrisonAndAmericaWorld, type PrisonAndAmericaHandle } from './prisonAndAmericaWorld';
+import {
+  buildPoliceOfficerRig,
+  buildPrisonAndAmericaWorld,
+  type PoliceOfficerRig,
+  type PrisonAndAmericaHandle,
+} from './prisonAndAmericaWorld';
+import {
+  buildParkAndSpainWorld,
+  type ParkAndSpainWorldHandle,
+} from './parkAndSpainWorld';
+import { buildDubaiWorld, type DubaiWorldHandle } from './dubaiWorld';
+import {
+  buildDubaiExpandedWorld,
+  type DubaiExpandedWorldHandle,
+} from './dubaiExpandedWorld';
+import {
+  buildTashkentDistrictsWorld,
+  type TashkentDistrictsWorldHandle,
+} from './tashkentDistrictsWorld';
+import {
+  buildUltraRealismEffects,
+  type UltraRealismEffectsHandle,
+} from './ultraRealismEffects';
+import { getCharacterScaleForAge, isKidAge } from './profileRules';
 import {
   attemptPrisonEscape,
   claimPrisonMeal,
@@ -108,6 +132,34 @@ import {
   type CarWashState,
   type FootballBallState,
 } from './cityFacilitiesRules';
+import { buildAutoRepairWorld, type AutoRepairWorldHandle } from './autoRepairWorld';
+import { buildFlightCabinWorld, type FlightCabinWorldHandle } from './flightCabinWorld';
+import {
+  AIRPORT_FLIGHTS,
+  createIdleFlightState,
+  createInitialWeatherAccumulation,
+  startFlight,
+  stepFlightState,
+  stepWeatherAccumulation,
+  type CabinCameraView,
+  type FlightState,
+  type WeatherAccumulation,
+} from './flightRules';
+import { AIRPORT_RUNWAY_ZONE } from './cityFacilitiesRules';
+import {
+  applyCrashDamage,
+  AUTO_REPAIR_ZONE,
+  calculateRepairCost,
+  computeZoneDeformation,
+  createCleanCarDamage,
+  createIdleRepairState,
+  detectImpactZone,
+  getImpactZoneLabelUz,
+  stepAutoRepair,
+  type AutoRepairState,
+  type CarDamageState,
+  type ImpactZone,
+} from './damageAndRepairRules';
 import {
   cycleVisualFilter as nextVisualFilter,
   getVisualFilterLabelUz,
@@ -203,6 +255,7 @@ import {
 } from './roadsideRules';
 import {
   buildCityBus,
+  buildCobaltPoliceVehicle,
   buildPoliceVehicle,
   buildVehicle,
   loadCustomGlbVehicle,
@@ -252,6 +305,7 @@ interface PedestrianActor {
   dir: 1 | -1;
   speed: number;
   walkPhase: number;
+  umbrella?: THREE.Group;
 }
 
 interface PooledParticle {
@@ -473,7 +527,49 @@ export class TashkentTaxiEngine {
   private livingCity!: XivaAndLivingCityHandle;
   private facilities!: CityFacilitiesHandle;
   private prisonWorld!: PrisonAndAmericaHandle;
+  private parkAndSpainWorld!: ParkAndSpainWorldHandle;
+  private dubaiWorld!: DubaiWorldHandle;
+  private dubaiExpandedWorld!: DubaiExpandedWorldHandle;
+  private tashkentDistrictsWorld!: TashkentDistrictsWorldHandle;
+  private ultraRealism!: UltraRealismEffectsHandle;
+  private rainAudioCooldown = 0;
+  private thunderAudioCooldown = 0;
+  private enginePistonPhase = 0;
+  private playerAge = 18;
   private prisonState: PrisonState = createIdlePrisonState();
+  private autoRepairWorld!: AutoRepairWorldHandle;
+  private flightCabinWorld!: FlightCabinWorldHandle;
+  private flightState: FlightState = createIdleFlightState();
+  private weatherAccum: WeatherAccumulation = createInitialWeatherAccumulation();
+  private wheelWakeCooldown = 0;
+  private arrestPoliceUnit: PoliceUnit | null = null;
+  private arrestOfficer: PoliceOfficerRig | null = null;
+  private arrestStartCarX = 0;
+  private arrestStartCarZ = 0;
+  private carDamage: CarDamageState = createCleanCarDamage();
+  private carRepairState: AutoRepairState = createIdleRepairState();
+  private crashWobbleTimer = 0;
+  private crashWobbleZone: ImpactZone = 'front';
+  private repairSfxCooldown = 0;
+  private hoodSteamCooldown = 0;
+  private dentOverlays: {
+    group: THREE.Group;
+    front: THREE.Mesh;
+    rear: THREE.Mesh;
+    left: THREE.Mesh;
+    right: THREE.Mesh;
+    ownerRig: VehicleRig | null;
+  } | null = null;
+  private debrisPool: Array<{
+    mesh: THREE.Mesh;
+    vx: number;
+    vy: number;
+    vz: number;
+    rx: number;
+    rz: number;
+    life: number;
+    maxLife: number;
+  }> = [];
   private npcHitCooldown = 0;
   private carDirt = 18;
   private carWashState: CarWashState = createIdleCarWashState();
@@ -485,6 +581,12 @@ export class TashkentTaxiEngine {
   private washAudioCooldown = 0;
   private visualFilter: VisualFilterId = 'natural';
   private farmStepTimer = 0;
+  private farmWorkAnim: {
+    kind: 'plow' | 'plant' | 'water' | 'harvest';
+    timer: number;
+    halfFired: boolean;
+    plotIndex: number;
+  } | null = null;
   private vitalsSyncTimer = 0;
   private nearbyLandmark: SamarkandLandmarkInfo | null = null;
   private nearbyExtendedLandmark: ExtendedLandmarkInfo | null = null;
@@ -773,9 +875,31 @@ export class TashkentTaxiEngine {
     this.scene.add(this.facilities.group);
     this.world.colliders.push(...this.facilities.colliders);
 
-    this.prisonWorld = buildPrisonAndAmericaWorld();
+    this.prisonWorld = buildPrisonAndAmericaWorld(this.textures);
     this.scene.add(this.prisonWorld.group);
     this.world.colliders.push(...this.prisonWorld.colliders);
+    this.parkAndSpainWorld = buildParkAndSpainWorld();
+    this.scene.add(this.parkAndSpainWorld.group);
+    this.dubaiWorld = buildDubaiWorld();
+    this.scene.add(this.dubaiWorld.group);
+    this.dubaiExpandedWorld = buildDubaiExpandedWorld();
+    this.scene.add(this.dubaiExpandedWorld.group);
+    this.tashkentDistrictsWorld = buildTashkentDistrictsWorld();
+    this.scene.add(this.tashkentDistrictsWorld.group);
+    this.ultraRealism = buildUltraRealismEffects();
+    this.scene.add(this.ultraRealism.group);
+
+    // High-detail arresting YPX police officer rig (matching attached uniform PNGs!)
+    const officerRig = buildPoliceOfficerRig(false);
+    officerRig.group.visible = false;
+    this.scene.add(officerRig.group);
+    this.arrestOfficer = officerRig;
+
+    this.autoRepairWorld = buildAutoRepairWorld();
+    this.scene.add(this.autoRepairWorld.group);
+    this.world.colliders.push(...this.autoRepairWorld.colliders);
+    this.flightCabinWorld = buildFlightCabinWorld();
+    this.scene.add(this.flightCabinWorld.group);
 
     this.fuel = typeof save.fuel === 'number' ? Math.max(0, Math.min(100, save.fuel)) : 100;
     this.playerRig = buildVehicle(this.currentCarId, this.currentPaintId, this.textures, true);
@@ -990,6 +1114,16 @@ export class TashkentTaxiEngine {
       { car: 'spark', paint: 'yellow', isTaxi: true },
       { car: 'matiz', paint: 'silver' },
       { car: 'gelik', paint: 'white' },
+      { car: 'charger_srt', paint: 'green', isTaxi: true },
+      { car: 'bugatti_chiron', paint: 'burgundy', isTaxi: true },
+      { car: 'mini_cooper', paint: 'purple', isTaxi: true },
+      { car: 'porsche_911', paint: 'black', isTaxi: true },
+      { car: 'gtr_r35', paint: 'slate', isTaxi: true },
+      { car: 'skyline_r34', paint: 'navy', isTaxi: true },
+      { car: 'supra_mk4', paint: 'navy', isTaxi: true },
+      { car: 'ranger_raptor', paint: 'burgundy', isTaxi: true },
+      { car: 'bmw_m5', paint: 'copper', isTaxi: true },
+      { car: 'cybertruck', paint: 'black', isTaxi: true },
     ];
 
     // Enlarged Toshkent traffic (including rival taxis & crisp white G63 AMG!)
@@ -1079,6 +1213,13 @@ export class TashkentTaxiEngine {
       { car: 'tracker', paint: 'blue', dir: -1, pos: 1120, speed: 18 },
       { car: 'nexia2', paint: 'white', dir: 1, pos: 1210, speed: 17, isTaxi: true },
       { car: 'gentra', paint: 'white', dir: -1, pos: 720, speed: 18 },
+      { car: 'gtr_r35', paint: 'slate', dir: 1, pos: 860, speed: 28, isTaxi: true },
+      { car: 'bugatti_chiron', paint: 'burgundy', dir: -1, pos: 1020, speed: 30, isTaxi: true },
+      { car: 'skyline_r34', paint: 'navy', dir: 1, pos: 920, speed: 27, isTaxi: true },
+      { car: 'supra_mk4', paint: 'navy', dir: -1, pos: 1180, speed: 28, isTaxi: true },
+      { car: 'bmw_m5', paint: 'copper', dir: 1, pos: 1290, speed: 26, isTaxi: true },
+      { car: 'ranger_raptor', paint: 'burgundy', dir: -1, pos: 660, speed: 22, isTaxi: true },
+      { car: 'cybertruck', paint: 'black', dir: 1, pos: 1410, speed: 25, isTaxi: true },
     ];
     for (const hc of hwCars) {
       const isTaxi = Boolean(hc.isTaxi);
@@ -1137,14 +1278,21 @@ export class TashkentTaxiEngine {
     const headGeo = new THREE.SphereGeometry(0.19, 8, 8);
     const armGeo = new THREE.BoxGeometry(0.13, 0.48, 0.13);
     const doppiGeo = new THREE.CylinderGeometry(0.18, 0.2, 0.1, 4);
-    this.pedSharedGeos.push(legGeo, torsoGeo, headGeo, armGeo, doppiGeo);
+    const umbrellaCanopyGeo = new THREE.ConeGeometry(0.62, 0.26, 8);
+    const umbrellaShaftGeo = new THREE.CylinderGeometry(0.018, 0.018, 0.92, 6);
+    this.pedSharedGeos.push(legGeo, torsoGeo, headGeo, armGeo, doppiGeo, umbrellaCanopyGeo, umbrellaShaftGeo);
 
     const skinMat = new THREE.MeshStandardMaterial({ color: 0xdfb18a, roughness: 0.68 });
     const pantsMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85 });
     const doppiMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.72 });
+    const umbrellaShaftMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.7, roughness: 0.3 });
+    const umbrellaPalette = [0x0ea5e9, 0xef4444, 0xf59e0b, 0x8b5cf6, 0x10b981, 0xec4899];
+    const umbrellaMats = umbrellaPalette.map(
+      (hex) => new THREE.MeshStandardMaterial({ color: hex, roughness: 0.42, metalness: 0.08 }),
+    );
     const shirtPalette = [0x0ea5e9, 0x10b981, 0xe11d48, 0xf59e0b, 0x6366f1, 0x14b8a6, 0xf97316, 0xf8fafc];
     const shirtMats = shirtPalette.map((hex) => new THREE.MeshStandardMaterial({ color: hex, roughness: 0.75 }));
-    this.pedSharedMats.push(skinMat, pantsMat, doppiMat, ...shirtMats);
+    this.pedSharedMats.push(skinMat, pantsMat, doppiMat, umbrellaShaftMat, ...umbrellaMats, ...shirtMats);
 
     const sidewalkOffset = ROAD_WIDTH / 2 + 1.9;
     const makePed = (
@@ -1197,6 +1345,18 @@ export class TashkentTaxiEngine {
         g.add(doppi);
       }
 
+      const umbrella = new THREE.Group();
+      const shaft = new THREE.Mesh(umbrellaShaftGeo, umbrellaShaftMat);
+      shaft.position.y = 0.45;
+      const canopy = new THREE.Mesh(umbrellaCanopyGeo, umbrellaMats[idx % umbrellaMats.length]);
+      canopy.position.y = 0.88;
+      umbrella.add(shaft, canopy);
+      umbrella.position.set(0.2, 1.24, 0.18);
+      umbrella.rotation.z = -0.06;
+      umbrella.visible = false;
+      umbrella.scale.setScalar(0.01);
+      g.add(umbrella);
+
       if (axis === 'x') {
         g.position.set(pos, 0.08, fixedCoord);
         g.rotation.y = dir === 1 ? Math.PI / 2 : -Math.PI / 2;
@@ -1219,6 +1379,7 @@ export class TashkentTaxiEngine {
         dir,
         speed: 1.45 + (idx % 5) * 0.22,
         walkPhase: idx * 0.9,
+        umbrella,
       });
     };
 
@@ -1753,6 +1914,111 @@ export class TashkentTaxiEngine {
     this.emitHud();
   }
 
+  public routeToAutoRepair(): void {
+    this.setCustomGps({
+      x: AUTO_REPAIR_ZONE.x,
+      z: AUTO_REPAIR_ZONE.z,
+      label: AUTO_REPAIR_ZONE.name,
+    });
+    this.showToast('GPS: Ustaxona (Avto Servis) yo‘nalishi belgilandi', 'gold');
+    this.emitHud();
+  }
+
+  public startAutoRepair(): void {
+    if (this.carRepairState.phase !== 'idle' && this.carRepairState.phase !== 'done') return;
+    if (this.carDamage.overall <= 0) {
+      this.showToast('Mashina soz holatda — tuzatish shart emas!', 'teal');
+      return;
+    }
+    const cost = calculateRepairCost(this.carDamage);
+    const save = this.callbacks.getSave();
+    if (save.money < cost) {
+      this.showToast(`Ustaxona uchun ${formatSom(cost)} kerak`, 'warn');
+      return;
+    }
+    this.callbacks.onSaveUpdate((prev) => ({
+      ...prev,
+      money: Math.max(0, prev.money - cost),
+    }));
+    this.carRepairState = {
+      phase: 'lifting',
+      progress: 0,
+      phaseLabel: 'Ko‘targich ishlamoqda...',
+      cost,
+    };
+    this.repairSfxCooldown = 0;
+    this.speed = 0;
+    this.px = AUTO_REPAIR_ZONE.x;
+    this.pz = AUTO_REPAIR_ZONE.z;
+    this.heading = Math.cos(this.heading) >= 0 ? 0 : Math.PI;
+    this.audio.unlock();
+    this.audio.playRepairHammer();
+    this.showToast(`Ustaxona boshlandi (-${formatSom(cost)})`, 'gold');
+    this.emitHud();
+  }
+
+  private ensureDentOverlays(): void {
+    if (this.dentOverlays && this.dentOverlays.ownerRig === this.playerRig) return;
+    if (this.dentOverlays) {
+      this.dentOverlays.group.parent?.remove(this.dentOverlays.group);
+    }
+    const car = CAR_MAP[this.currentCarId];
+    const halfL = car.length * 0.49;
+    const halfW = car.width * 0.49;
+    const dentMat = new THREE.MeshStandardMaterial({
+      color: 0x1e242e,
+      roughness: 0.78,
+      metalness: 0.42,
+      transparent: true,
+      opacity: 0.82,
+    });
+    const makeCrease = (w: number, h: number, d: number, x: number, y: number, z: number): THREE.Mesh => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), dentMat.clone());
+      m.position.set(x, y, z);
+      m.visible = false;
+      return m;
+    };
+    const group = new THREE.Group();
+    const front = makeCrease(car.width * 0.68, 0.36, 0.14, 0, 0.62, halfL);
+    const rear = makeCrease(car.width * 0.66, 0.34, 0.14, 0, 0.64, -halfL);
+    const left = makeCrease(0.14, 0.38, car.length * 0.48, -halfW, 0.68, 0);
+    const right = makeCrease(0.14, 0.38, car.length * 0.48, halfW, 0.68, 0);
+    group.add(front, rear, left, right);
+    this.playerRig.bodyGroup.add(group);
+    this.dentOverlays = { group, front, rear, left, right, ownerRig: this.playerRig };
+  }
+
+  private spawnCrashDebris(x: number, y: number, z: number, count: number): void {
+    const carPaintHex = PAINT_MAP[this.currentPaintId]?.hex ?? 0xf59e0b;
+    for (let i = 0; i < count; i += 1) {
+      const color = i % 2 === 0 ? carPaintHex : 0x64748b;
+      const mesh = new THREE.Mesh(
+        new THREE.BoxGeometry(0.16, 0.08, 0.22),
+        new THREE.MeshStandardMaterial({ color, roughness: 0.55, metalness: 0.55 }),
+      );
+      mesh.position.set(x, y, z);
+      this.scene.add(mesh);
+      const angle = Math.random() * Math.PI * 2;
+      const spd = 2.6 + Math.random() * 5.2;
+      this.debrisPool.push({
+        mesh,
+        vx: Math.cos(angle) * spd,
+        vy: 3.4 + Math.random() * 4.2,
+        vz: Math.sin(angle) * spd,
+        rx: (Math.random() - 0.5) * 14,
+        rz: (Math.random() - 0.5) * 14,
+        life: 0,
+        maxLife: 1.45,
+      });
+    }
+    while (this.debrisPool.length > 36) {
+      const old = this.debrisPool.shift()!;
+      this.scene.remove(old.mesh);
+      old.mesh.geometry.dispose();
+      (old.mesh.material as THREE.Material).dispose();
+    }
+  }
+
   public kickFootball(power = 18): void {
     const px = this.playerMode === 'on_foot' ? this.footX : this.px;
     const pz = this.playerMode === 'on_foot' ? this.footZ : this.pz;
@@ -1885,6 +2151,35 @@ export class TashkentTaxiEngine {
     this.enhancedWeather.update(0.016, this.elapsed, this.weather, this.px, this.pz, false);
     this.audio.playPickupChime();
     this.showToast(`${dest.name}ga yetib keldingiz!`, 'gold');
+    this.emitHud();
+  }
+
+  public teleportToCoords(x: number, z: number, heading = Math.PI, label?: string): void {
+    if (this.isInAnyInterior()) {
+      this.exitInterior();
+    }
+    this.px = x;
+    this.pz = z;
+    this.heading = heading;
+    this.speed = 0;
+    this.footX = x + 2.8;
+    this.footZ = z;
+    this.playerRig.root.position.set(this.px, 0, this.pz);
+    this.playerRig.root.rotation.y = this.heading;
+    this.playerAvatar.group.position.set(this.footX, 0, this.footZ);
+    this.camPos.set(x - Math.sin(heading) * 18, 8.8, z - Math.cos(heading) * 18);
+    this.camTarget.set(x, 2.2, z);
+    this.camera.position.copy(this.camPos);
+    this.camera.lookAt(this.camTarget);
+    const parkNightFactor =
+      this.timeOfDay === 'night' ? 1 : this.timeOfDay === 'sunset' ? 0.5 : this.timeOfDay === 'sunrise' ? 0.25 : 0;
+    this.tashkentDistrictsWorld.update(0.016, this.elapsed, this.px, this.pz, parkNightFactor);
+    this.dubaiExpandedWorld.update(0.016, this.elapsed, parkNightFactor);
+    this.enhancedWeather.update(0.016, this.elapsed, this.weather, this.px, this.pz, false);
+    this.audio.playPickupChime();
+    if (label) {
+      this.showToast(`${label}ga yetib keldingiz!`, 'gold');
+    }
     this.emitHud();
   }
 
@@ -2215,6 +2510,22 @@ export class TashkentTaxiEngine {
     this.prisonState = triggerCrimeState(this.prisonState, severity, label);
     this.audio.unlock();
     this.audio.playFineAlert();
+    // Dispatch nearest police unit with sirens!
+    const px = this.playerMode === 'on_foot' ? this.footX : this.px;
+    const pz = this.playerMode === 'on_foot' ? this.footZ : this.pz;
+    let bestPu: PoliceUnit | null = null;
+    let bestDist = Infinity;
+    for (const pu of this.policeUnits) {
+      const d = Math.hypot(pu.x - px, pu.z - pz);
+      if (d < bestDist) {
+        bestDist = d;
+        bestPu = pu;
+      }
+    }
+    if (bestPu) {
+      bestPu.mode = 'chase';
+      this.arrestPoliceUnit = bestPu;
+    }
     if (npcHitPos) {
       this.prisonWorld.triggerNpcKnockdown(npcHitPos.x, npcHitPos.z);
       this.audio.playAmbulanceChime();
@@ -2224,6 +2535,69 @@ export class TashkentTaxiEngine {
       this.showToast(line, 'warn');
     }
     this.emitHud();
+  }
+
+  public reportNpcInsult(npcName: string, _line: string): void {
+    if (isActionBlockedWhileJailed(this.prisonState.stage)) return;
+    this.pushFloatingText(`${npcName}: 102 chaqirildi!`, 'warn');
+    this.showToast(`${npcName}ga so‘kindingiz! Politsiya mashinasi kelmoqda...`, 'warn');
+    this.triggerCrime('minor', `${npcName}ga so‘kinish / haqorat`);
+    // Speed up police arrival right next to the player so arrest feels immediate & dramatic!
+    const pu = this.arrestPoliceUnit ?? this.policeUnits[0] ?? null;
+    if (pu) {
+      const px = this.playerMode === 'on_foot' ? this.footX : this.px;
+      const pz = this.playerMode === 'on_foot' ? this.footZ : this.pz;
+      pu.x = px + 14;
+      pu.z = pz - 12;
+      pu.heading = Math.atan2(px - pu.x, pz - pu.z);
+      pu.mode = 'chase';
+      pu.rig.root.position.set(pu.x, 0, pu.z);
+      pu.rig.root.rotation.y = pu.heading;
+      this.arrestPoliceUnit = pu;
+    }
+    this.prisonState.stageTimer = 5.6; // arrive & handcuff shortly after siren approach
+    this.emitHud();
+  }
+
+  public bookAirportFlight(cityId: FastTravelCityId): void {
+    const spec = AIRPORT_FLIGHTS.find((f) => f.id === cityId);
+    if (!spec) return;
+    const save = this.callbacks.getSave();
+    if (save.money < spec.priceSom) {
+      this.showToast(`Chipta uchun ${formatSom(spec.priceSom)} kerak`, 'warn');
+      return;
+    }
+    if (this.flightState.phase !== 'idle') return;
+    this.callbacks.onSaveUpdate((prev) => ({
+      ...prev,
+      money: Math.max(0, prev.money - spec.priceSom),
+    }));
+    const origin = getRegionNameAt(this.px, this.pz) || 'Toshkent';
+    this.flightState = startFlight(origin, cityId);
+    this.flightCabinWorld.setRouteBanner(spec.flightCode, origin, spec.cityName);
+    this.flightCabinWorld.group.visible = true;
+    this.speed = 0;
+    this.phase = 'playing';
+    this.audio.unlock();
+    this.audio.playPickupChime();
+    const pose = this.flightCabinWorld.getCameraPose('aisle', this.elapsed, 0);
+    this.camera.position.copy(pose.pos);
+    this.camera.lookAt(pose.look);
+    this.showToast(`Chipta olindi (${spec.flightCode}) · Samolyot saloniga xush kelibsiz!`, 'gold');
+    this.emitHud();
+  }
+
+  public setFlightCabinView(view: CabinCameraView): void {
+    this.flightState = { ...this.flightState, cabinView: view };
+    this.emitHud();
+  }
+
+  public skipFlight(): void {
+    if (this.flightState.phase === 'idle') return;
+    const destId = this.flightState.destinationId;
+    this.flightState = createIdleFlightState();
+    this.flightCabinWorld.group.visible = false;
+    this.fastTravelTo(destId);
   }
 
   public claimDailyPrisonMeal(): void {
@@ -2378,6 +2752,7 @@ export class TashkentTaxiEngine {
     }
     this.characterGender = gender;
     this.riggedChar = buildRiggedCharacter(gender);
+    this.riggedChar.root.scale.setScalar(getCharacterScaleForAge(this.playerAge));
     this.riggedChar.play('Idle', 0.1);
     // Hide legacy primitive boxes so the rigged streetwear character renders cleanly
     this.playerAvatar.leftLeg.visible = false;
@@ -2388,6 +2763,18 @@ export class TashkentTaxiEngine {
     this.playerAvatar.head.visible = false;
     this.playerAvatar.group.add(this.riggedChar.root);
     this.updatePlayerNameSprite(this.localPlayerDisplayName);
+  }
+
+  public setPlayerAge(age: number): void {
+    const safeAge = Math.max(5, Math.min(99, Math.round(Number.isFinite(age) ? age : 18)));
+    this.playerAge = safeAge;
+    const scale = getCharacterScaleForAge(safeAge);
+    if (this.riggedChar) {
+      this.riggedChar.root.scale.setScalar(scale);
+    }
+    if (this.playerNameSprite) {
+      this.playerNameSprite.position.y = isKidAge(safeAge) ? 1.7 : 2.25;
+    }
   }
 
   private updatePlayerNameSprite(label: string): void {
@@ -3449,6 +3836,28 @@ export class TashkentTaxiEngine {
     this.livingCity.triggerFarmBurst(plotIndex);
   }
 
+  public startFarmWorkAnimation(
+    kind: 'plow' | 'plant' | 'water' | 'harvest',
+    plotIndex = 0,
+    durationSec = 2.4,
+  ): void {
+    this.farmWorkAnim = {
+      kind,
+      timer: Math.max(0.8, durationSec),
+      halfFired: false,
+      plotIndex: Math.max(0, plotIndex),
+    };
+    this.livingCity.triggerFarmBurst(Math.max(0, plotIndex));
+    this.audio.playFarmWork(kind);
+    const clipMap = {
+      plow: 'FarmPlow',
+      plant: 'FarmPlant',
+      water: 'FarmWater',
+      harvest: 'FarmHarvest',
+    } as const;
+    this.riggedChar?.play(clipMap[kind], 0.14);
+  }
+
   public async exportActiveCarGlb(): Promise<boolean> {
     const ok = await exportObjectToGlb(this.playerRig.root, `${this.currentCarId}.glb`);
     this.showToast(
@@ -3618,6 +4027,10 @@ export class TashkentTaxiEngine {
       this.startCarWash();
       return;
     }
+    if (Math.hypot(ax - AUTO_REPAIR_ZONE.x, az - AUTO_REPAIR_ZONE.z) < AUTO_REPAIR_ZONE.interactRadius) {
+      this.startAutoRepair();
+      return;
+    }
     if (Math.hypot(ax - HOSPITAL_ZONE.x, az - HOSPITAL_ZONE.z) < HOSPITAL_ZONE.interactRadius) {
       this.interactHospital();
       return;
@@ -3628,6 +4041,11 @@ export class TashkentTaxiEngine {
     }
     if (Math.hypot(ax - FOOTBALL_ZONE.x, az - FOOTBALL_ZONE.z) < FOOTBALL_ZONE.interactRadius) {
       this.kickFootball(20);
+      return;
+    }
+    if (Math.hypot(ax - AIRPORT_RUNWAY_ZONE.x, az - AIRPORT_RUNWAY_ZONE.z) < AIRPORT_RUNWAY_ZONE.interactRadius) {
+      this.audio.playUiClick();
+      this.callbacks.onServiceOpen?.('airport');
       return;
     }
     if (YPX_INTERSECTION_POSTS.some((p) => Math.hypot(ax - p.x, az - p.z) < 12)) {
@@ -3784,12 +4202,16 @@ export class TashkentTaxiEngine {
     this.policeUnits.forEach((pu) => {
       pu.mode = 'patrol';
     });
-    const res = applyTrafficFine(this.callbacks.getSave(), MAFIA_CAUGHT_FINE_SOM, true);
-    this.callbacks.onSaveUpdate(() => res.save);
+    let deducted = 0;
+    this.callbacks.onSaveUpdate((prev) => {
+      const res = applyTrafficFine(prev, MAFIA_CAUGHT_FINE_SOM, true);
+      deducted = res.deducted;
+      return res.save;
+    });
     this.fineFlash = 1.0;
     this.speed = 0;
     this.audio.playFineAlert();
-    this.showToast(`Politsiya ushladi! Jarima -${formatSom(res.deducted)}`, 'warn');
+    this.showToast(`Politsiya ushladi! Jarima -${formatSom(deducted)}`, 'warn');
     this.caption = {
       speaker: 'YPX Inspektori',
       text: 'Qo‘lga tushdingiz! Chamadon musodara qilindi va jarima yozildi!',
@@ -3811,12 +4233,13 @@ export class TashkentTaxiEngine {
   }
 
   private spawnPoliceUnits(): void {
-    const configs: Array<{ axis: 'x' | 'z'; lane: number; pos: number; dir: 1 | -1 }> = [
-      { axis: 'x', lane: 140 - 3.6, pos: -220, dir: 1 },
-      { axis: 'z', lane: -140 + 3.6, pos: 180, dir: -1 },
+    const configs: Array<{ axis: 'x' | 'z'; lane: number; pos: number; dir: 1 | -1; vehicle: 'cobalt' | 'v07' }> = [
+      { axis: 'x', lane: 140 - 3.6, pos: -220, dir: 1, vehicle: 'cobalt' },
+      { axis: 'z', lane: -140 + 3.6, pos: 180, dir: -1, vehicle: 'cobalt' },
+      { axis: 'x', lane: -140 + 3.6, pos: 240, dir: -1, vehicle: 'v07' },
     ];
     for (const cfg of configs) {
-      const rig = buildPoliceVehicle(this.textures);
+      const rig = cfg.vehicle === 'cobalt' ? buildCobaltPoliceVehicle(this.textures) : buildPoliceVehicle(this.textures);
       const x = cfg.axis === 'x' ? cfg.pos : cfg.lane;
       const z = cfg.axis === 'x' ? cfg.lane : cfg.pos;
       rig.root.position.set(x, 0, z);
@@ -3826,7 +4249,7 @@ export class TashkentTaxiEngine {
         x,
         z,
         heading: cfg.axis === 'x' ? (cfg.dir === 1 ? Math.PI / 2 : -Math.PI / 2) : cfg.dir === 1 ? 0 : Math.PI,
-        speed: 13.5,
+        speed: cfg.vehicle === 'cobalt' ? 14.5 : 13.0,
         axis: cfg.axis,
         laneCoord: cfg.lane,
         dir: cfg.dir,
@@ -3927,6 +4350,28 @@ export class TashkentTaxiEngine {
         pu.rig.bodyGroup.rotation.z = THREE.MathUtils.damp(pu.rig.bodyGroup.rotation.z, 0, 6, dt);
       }
       pu.rig.bodyGroup.position.y = Math.sin(this.elapsed * 9.5 + pu.x * 0.1) * 0.022;
+      if (pu.rig.turretPivot) {
+        let targetTurretYaw = Math.sin(this.elapsed * 0.9 + pu.laneCoord * 0.1) * 0.65;
+        if (pu.mode === 'chase' && this.phase === 'playing') {
+          const toPlayer = Math.atan2(this.px - pu.x, this.pz - pu.z);
+          targetTurretYaw = toPlayer - pu.heading;
+          while (targetTurretYaw > Math.PI) targetTurretYaw -= Math.PI * 2;
+          while (targetTurretYaw < -Math.PI) targetTurretYaw += Math.PI * 2;
+        }
+        pu.rig.turretPivot.rotation.y = THREE.MathUtils.damp(
+          pu.rig.turretPivot.rotation.y,
+          targetTurretYaw,
+          3.4,
+          dt,
+        );
+      }
+      if (pu.rig.antennas) {
+        const swayBase = Math.min(0.28, curSpd * 0.011);
+        pu.rig.antennas.forEach((ant, i) => {
+          ant.rotation.x = -swayBase + Math.sin(this.elapsed * 7.8 + i * 1.4) * 0.075;
+          ant.rotation.z = Math.cos(this.elapsed * 6.2 + i * 2.1) * 0.045;
+        });
+      }
       if (pu.rig.leftSignalMat && pu.rig.rightSignalMat) {
         pu.rig.leftSignalMat.emissiveIntensity = flashOn && pu.mode === 'chase' ? 2.6 : 0.1;
         pu.rig.rightSignalMat.emissiveIntensity = !flashOn && pu.mode === 'chase' ? 2.6 : 0.1;
@@ -3937,13 +4382,18 @@ export class TashkentTaxiEngine {
         if (this.phase === 'playing' && pu.radarCooldown <= 0) {
           const d = Math.hypot(this.px - pu.x, this.pz - pu.z);
           const kmh = Math.abs(this.speed) * 3.6;
-          if (d < 38 && kmh > 115) {
+          const ypxLimit = getSpeedLimitAt(this.px, this.pz);
+          if (d < 38 && kmh > ypxLimit + 8) {
             pu.radarCooldown = 14;
-            const res = applyTrafficFine(this.callbacks.getSave(), YPX_SPEED_FINE_SOM, true);
-            this.callbacks.onSaveUpdate(() => res.save);
+            let deducted = 0;
+            this.callbacks.onSaveUpdate((prev) => {
+              const res = applyTrafficFine(prev, YPX_SPEED_FINE_SOM, true);
+              deducted = res.deducted;
+              return res.save;
+            });
             this.fineFlash = 0.85;
             this.audio.playFineAlert();
-            this.showToast(`YPX Radari (${Math.round(kmh)} km/s)! Jarima -${formatSom(res.deducted)}`, 'warn');
+            this.showToast(`YPX Radari (${Math.round(kmh)} km/s)! Jarima -${formatSom(deducted)}`, 'warn');
             const ypxLine = YPX_WARN_LINES[Math.floor(Math.random() * YPX_WARN_LINES.length)];
             this.caption = { speaker: 'YPX Inspektori', text: ypxLine, mood: 'angry', timestamp: Date.now() };
             this.captionExpire = this.elapsed + 5;
@@ -4054,15 +4504,18 @@ export class TashkentTaxiEngine {
 
   private triggerRedLightFine(intersectionId: string): void {
     this.fineCooldowns.set(intersectionId, 10.0);
-    const currentSave = this.callbacks.getSave();
-    const res = applyTrafficFine(currentSave, RED_LIGHT_FINE_SOM);
-    this.callbacks.onSaveUpdate(() => res.save);
+    let deducted = 0;
+    this.callbacks.onSaveUpdate((prev) => {
+      const res = applyTrafficFine(prev, RED_LIGHT_FINE_SOM);
+      deducted = res.deducted;
+      return res.save;
+    });
 
     this.fineFlash = 1.0;
     this.trauma = Math.min(1, this.trauma + 0.35);
     this.audio.playFineAlert();
     this.spawnBurst(this.px, 2.0, this.pz, 14, _cRed, 6.0);
-    this.showToast(`Qizil svetofor! Jarima -${formatSom(RED_LIGHT_FINE_SOM)}`, 'warn');
+    this.showToast(`Qizil svetofor! Jarima -${formatSom(deducted)}`, 'warn');
 
     if (this.ridingJob) {
       this.ridingJob.roughDrivingCount += 1;
@@ -4388,7 +4841,7 @@ export class TashkentTaxiEngine {
           : this.timeOfDay === 'sunrise'
             ? 0.28
             : 0;
-    this.world.updateEnvironment(this.elapsed, nightFactor);
+    this.world.updateEnvironment(this.elapsed, nightFactor, this.weather);
     // Subtle slow sun/moon orbit shifting directional shadow lengths dynamically
     if (this.timeOfDay === 'day' || this.timeOfDay === 'sunrise' || this.timeOfDay === 'sunset') {
       const arc = this.elapsed * 0.03 + (this.timeOfDay === 'sunrise' ? -0.9 : this.timeOfDay === 'sunset' ? 0.9 : 0);
@@ -4419,8 +4872,37 @@ export class TashkentTaxiEngine {
       const doorGlow = this.doorAnim > 0.04 ? this.doorAnim * 1.85 : this.timeOfDay === 'night' ? 0.38 : 0.08;
       this.playerRig.cabinLightMat.emissiveIntensity = doorGlow;
     }
-    if (this.playerRig.hoodPivot) this.playerRig.hoodPivot.rotation.x = -this.hoodAnim * 0.92;
-    if (this.playerRig.trunkPivot) this.playerRig.trunkPivot.rotation.x = this.trunkAnim * 0.95;
+    const dmgDef = computeZoneDeformation(this.carDamage);
+    if (this.playerRig.hoodPivot) {
+      this.playerRig.hoodPivot.rotation.x = -this.hoodAnim * 0.92 - dmgDef.hoodTilt;
+    }
+    if (this.hoodAnim > 0.04) {
+      const rpmRate = 9 + Math.min(34, Math.abs(this.speed) * 1.15);
+      this.enginePistonPhase += dt * rpmRate;
+      const pistons = this.playerRig.enginePistons;
+      if (pistons && pistons.length > 0) {
+        const firingOffsets = [0, Math.PI, Math.PI, 0];
+        for (let i = 0; i < pistons.length; i++) {
+          const p = pistons[i];
+          const baseY = (p.userData.baseY as number) ?? p.position.y;
+          p.position.y = baseY + Math.sin(this.enginePistonPhase + (firingOffsets[i % 4] ?? 0)) * 0.036;
+        }
+      }
+      const gears = this.playerRig.engineGears;
+      if (gears && gears.length > 0) {
+        for (let i = 0; i < gears.length; i++) {
+          gears[i].rotation.z += dt * rpmRate * (i % 2 === 0 ? 0.65 : -0.65);
+        }
+      }
+      if (this.weather === 'rain' && Math.random() < dt * 7) {
+        const ex = this.px + Math.sin(this.heading) * 1.45;
+        const ez = this.pz + Math.cos(this.heading) * 1.45;
+        this.spawnBurst(ex, 1.05, ez, 1, new THREE.Color(0xe2e8f0), 0.95);
+      }
+    }
+    if (this.playerRig.trunkPivot) {
+      this.playerRig.trunkPivot.rotation.x = this.trunkAnim * 0.95 + dmgDef.trunkTilt;
+    }
 
     // Expanding glowing upgrade aura ring!
     if (this.upgradeAuraTimer > 0 && this.playerRig.upgradeRing && this.playerRig.upgradeRingMat) {
@@ -4569,20 +5051,98 @@ export class TashkentTaxiEngine {
       if (this.prisonState.stageTimer > 7.5 || (this.prisonState.stageTimer > 1.8 && nearPolice)) {
         this.prisonState = startArrestSequence(this.prisonState);
         this.speed = 0;
+        const ax = this.playerMode === 'on_foot' ? this.footX : this.px;
+        const az = this.playerMode === 'on_foot' ? this.footZ : this.pz;
+        const pu = this.arrestPoliceUnit ?? this.policeUnits[0] ?? null;
+        if (pu) {
+          pu.x = ax + 3.4;
+          pu.z = az;
+          pu.heading = Math.atan2(ax - pu.x, az - pu.z);
+          pu.rig.root.position.set(pu.x, 0, pu.z);
+          pu.rig.root.rotation.y = pu.heading;
+          this.arrestPoliceUnit = pu;
+        }
+        this.arrestStartCarX = pu ? pu.x : ax;
+        this.arrestStartCarZ = pu ? pu.z : az;
+        // Stand player outside right next to police car for visible handcuffing
+        this.footX = ax;
+        this.footZ = az;
+        this.playerAvatar.group.position.set(this.footX, 0, this.footZ);
+        this.playerAvatar.group.visible = true;
+        this.playerMode = 'on_foot';
         this.audio.playHandcuffClick();
         this.pushFloatingText('SHIQ! Kishanlandi!', 'warn');
-        this.showToast('Politsiya sizni qo‘lga oldi! Kishanlandi!', 'warn');
+        this.showToast('Politsiya sizni qo‘lga oldi! Qo‘llarga kishan solindi!', 'warn');
       }
     } else if (this.prisonState.stage !== 'none') {
       const pRes = stepPrisonState(this.prisonState, dt);
       this.prisonState = pRes.next;
+      const pu = this.arrestPoliceUnit ?? this.policeUnits[0] ?? null;
+
+      if (this.prisonState.stage === 'arresting') {
+        // Handcuffed posture + visible YPX officer gripping player's arm & escorting side-by-side to police vehicle!
+        const t = Math.min(1, this.prisonState.stageTimer / 2.8);
+        const startX = pu ? pu.x - 3.4 : this.footX;
+        const startZ = pu ? pu.z : this.footZ;
+        const carDoorX = pu ? pu.x - 1.1 : this.footX;
+        const carDoorZ = pu ? pu.z : this.footZ;
+        const walkX = THREE.MathUtils.lerp(startX, carDoorX, Math.max(0, (t - 0.18) / 0.82));
+        const walkZ = THREE.MathUtils.lerp(startZ, carDoorZ, Math.max(0, (t - 0.18) / 0.82));
+        this.footX = walkX;
+        this.footZ = walkZ;
+        const stride = Math.sin(this.elapsed * 9.5) * 0.45;
+        this.playerAvatar.group.visible = true;
+        this.playerAvatar.group.position.set(walkX, 0, walkZ);
+        this.playerAvatar.group.rotation.y = Math.PI / 2;
+        this.playerAvatar.leftLeg.rotation.x = stride;
+        this.playerAvatar.rightLeg.rotation.x = -stride;
+        this.playerAvatar.leftArm.rotation.x = 0.68;
+        this.playerAvatar.rightArm.rotation.x = 0.68;
+        this.playerAvatar.leftArm.rotation.z = -0.34;
+        this.playerAvatar.rightArm.rotation.z = 0.34;
+
+        if (this.arrestOfficer) {
+          this.arrestOfficer.group.visible = true;
+          this.arrestOfficer.group.position.set(walkX + 0.32, 0, walkZ + 0.72);
+          this.arrestOfficer.group.rotation.y = Math.PI / 2;
+          // Officer's left arm reaches across & holds player's cuffed arm!
+          this.arrestOfficer.leftArm.rotation.x = -0.95;
+          this.arrestOfficer.leftArm.rotation.z = 0.55;
+          this.arrestOfficer.rightArm.rotation.x = stride * 0.4;
+          this.arrestOfficer.leftLeg.rotation.x = -stride;
+          this.arrestOfficer.rightLeg.rotation.x = stride;
+          this.arrestOfficer.torso.position.y = 1.12 + Math.sin(this.elapsed * 3.6) * 0.018;
+          this.arrestOfficer.head.rotation.y = Math.sin(this.elapsed * 2.1) * 0.25;
+          this.arrestOfficer.radioLedMat.color.setHex(Math.sin(this.elapsed * 8) > 0 ? 0x22c55e : 0xef4444);
+          this.arrestOfficer.cuffRing.visible = true;
+        }
+      }
+
       if (pRes.enteredTransport) {
-        this.showToast('Politsiya mashinasi Qamoqxonaga yo‘l oldi...', 'warn');
+        this.playerAvatar.group.visible = false; // Seated INSIDE police car!
+        if (this.arrestOfficer) this.arrestOfficer.group.visible = false;
+        this.showToast('Sizni politsiya mashinasiga solib, Qamoqxonaga olib ketishmoqda...', 'warn');
       }
       if (this.prisonState.stage === 'transporting') {
         const t = Math.min(1, this.prisonState.stageTimer / 5.2);
-        this.px = THREE.MathUtils.lerp(this.px, PRISON_ZONE.gateX, t * dt * 2.5);
-        this.pz = THREE.MathUtils.lerp(this.pz, PRISON_ZONE.gateZ - 6, t * dt * 2.5);
+        const targetX = PRISON_ZONE.gateX;
+        const targetZ = PRISON_ZONE.gateZ - 6;
+        const carX = THREE.MathUtils.lerp(this.arrestStartCarX, targetX, t);
+        const carZ = THREE.MathUtils.lerp(this.arrestStartCarZ, targetZ, t);
+        if (pu) {
+          const dx = targetX - pu.x;
+          const dz = targetZ - pu.z;
+          pu.x = carX;
+          pu.z = carZ;
+          pu.heading = Math.atan2(dx, dz);
+          pu.mode = 'chase';
+          pu.rig.root.position.set(pu.x, 0, pu.z);
+          pu.rig.root.rotation.y = pu.heading;
+        }
+        this.px = carX;
+        this.pz = carZ;
+        this.footX = carX;
+        this.footZ = carZ;
         this.speed = 0;
       }
       if (pRes.enteredEscort) {
@@ -4591,20 +5151,39 @@ export class TashkentTaxiEngine {
         this.pz = cell.z;
         this.footX = cell.x;
         this.footZ = cell.z;
+        this.playerAvatar.group.visible = true;
+        this.playerAvatar.group.position.set(cell.x, 0, cell.z);
         this.playerMode = 'on_foot';
         this.audio.playCellDoorClang();
-        this.showToast('Qo‘riqchi sizni kameraga olib kirdi...', 'warn');
+        this.showToast('Qo‘riqchi sizni kameraga olib kirmoqda...', 'warn');
       }
       if (pRes.enteredJail) {
         this.audio.playCellDoorClang();
         this.pushFloatingText('Kamera yopildi!', 'warn');
+      }
+      if (this.prisonState.stage === 'jailed') {
+        // Visibly SEATED inside the prison cell with gentle breathing/head sway!
+        this.playerAvatar.group.visible = true;
+        this.playerAvatar.group.position.set(this.footX, -0.34 + Math.sin(this.elapsed * 2.0) * 0.012, this.footZ);
+        this.playerAvatar.group.rotation.y = Math.sin(this.elapsed * 0.7) * 0.28 + (this.footX < PRISON_ZONE.x ? Math.PI / 2 : -Math.PI / 2);
+        this.playerAvatar.leftLeg.rotation.x = -1.35;
+        this.playerAvatar.rightLeg.rotation.x = -1.35;
+        this.playerAvatar.leftArm.rotation.x = -0.55;
+        this.playerAvatar.rightArm.rotation.x = -0.55;
       }
       if (pRes.releasedNow) {
         this.px = PRISON_ZONE.spawnOutX;
         this.pz = PRISON_ZONE.spawnOutZ;
         this.footX = PRISON_ZONE.spawnOutX;
         this.footZ = PRISON_ZONE.spawnOutZ - 4;
+        this.playerAvatar.leftLeg.rotation.x = 0;
+        this.playerAvatar.rightLeg.rotation.x = 0;
+        this.playerAvatar.leftArm.rotation.z = 0;
+        this.playerAvatar.rightArm.rotation.z = 0;
+        this.playerAvatar.group.position.set(this.footX, 0, this.footZ);
         this.playerMode = 'driving';
+        if (this.arrestOfficer) this.arrestOfficer.group.visible = false;
+        if (pu) pu.mode = 'patrol';
         this.audio.playReleaseChime();
         this.confettiId += 1;
         this.pushFloatingText('Ozodlik!', 'score');
@@ -4621,6 +5200,98 @@ export class TashkentTaxiEngine {
       cellDoorOpen,
       this.prisonState.escapeAlert,
     );
+    const parkNightFactor =
+      this.timeOfDay === 'night' ? 1 : this.timeOfDay === 'sunset' ? 0.5 : this.timeOfDay === 'sunrise' ? 0.25 : 0;
+    this.parkAndSpainWorld.update(dt, this.elapsed, parkNightFactor);
+    this.dubaiWorld.update(dt, this.elapsed, parkNightFactor);
+    this.dubaiExpandedWorld.update(dt, this.elapsed, parkNightFactor);
+    this.tashkentDistrictsWorld.update(dt, this.elapsed, activePx, activePz, parkNightFactor);
+    this.ultraRealism.update(
+      dt,
+      this.elapsed,
+      activePx,
+      activePz,
+      this.weatherAccum.rainLevel,
+      parkNightFactor,
+      this.isInAnyInterior() || this.flightState.phase !== 'idle',
+    );
+
+    // Step Ustaxona auto-repair FSM, SFX, sparks, and progressive dent restoration
+    if (this.carRepairState.phase !== 'idle' && this.carRepairState.phase !== 'done') {
+      const repRes = stepAutoRepair(this.carRepairState, dt);
+      this.carRepairState = repRes.next;
+      this.repairSfxCooldown -= dt;
+      if (this.carRepairState.phase === 'hammering' && this.repairSfxCooldown <= 0) {
+        this.repairSfxCooldown = 0.45;
+        this.audio.playRepairHammer();
+        this.spawnBurst(AUTO_REPAIR_ZONE.x + (Math.random() - 0.5) * 2.2, 1.5, AUTO_REPAIR_ZONE.z + (Math.random() - 0.5) * 2.8, 6, _cSpark, 4.2);
+      } else if (this.carRepairState.phase === 'welding' && this.repairSfxCooldown <= 0) {
+        this.repairSfxCooldown = 0.25;
+        this.audio.playRepairWeld();
+        this.spawnBurst(AUTO_REPAIR_ZONE.x + (Math.random() - 0.5) * 2.4, 1.45, AUTO_REPAIR_ZONE.z + (Math.random() - 0.5) * 2.6, 10, _cTeal, 5.2);
+      } else if (this.carRepairState.phase === 'painting' && this.repairSfxCooldown <= 0) {
+        this.repairSfxCooldown = 0.36;
+        this.audio.playRepairSpray();
+      }
+      // Smoothly pull out dents as body work + painting progress!
+      const healFactor = Math.max(0, 1 - dt * (this.carRepairState.phase === 'painting' ? 1.8 : 0.72));
+      this.carDamage.front *= healFactor;
+      this.carDamage.rear *= healFactor;
+      this.carDamage.left *= healFactor;
+      this.carDamage.right *= healFactor;
+      this.carDamage.overall = Math.round(
+        Math.min(
+          100,
+          ((this.carDamage.front * 0.32 + this.carDamage.rear * 0.24 + this.carDamage.left * 0.22 + this.carDamage.right * 0.22) * 0.65 +
+            Math.max(this.carDamage.front, this.carDamage.rear, this.carDamage.left, this.carDamage.right) * 0.45) * 100,
+        ),
+      );
+      if (repRes.finishedNow) {
+        this.carDamage = createCleanCarDamage();
+        this.carDirt = Math.max(0, this.carDirt - 40);
+        this.spawnBurst(AUTO_REPAIR_ZONE.x, 2.0, AUTO_REPAIR_ZONE.z, 26, _cSpark, 6.0);
+        this.audio.playReleaseChime();
+        this.showToast('Mashina yangidek tuzatildi! ✨', 'gold');
+        this.carRepairState = createIdleRepairState();
+        this.emitHud();
+      }
+    }
+    this.autoRepairWorld.update(dt, this.elapsed, this.timeOfDay, this.carRepairState.phase, this.carDamage.overall > 0);
+
+    // Update bouncing crash debris shards
+    for (let i = this.debrisPool.length - 1; i >= 0; i -= 1) {
+      const d = this.debrisPool[i];
+      d.life += dt;
+      d.vy -= 14 * dt;
+      d.mesh.position.x += d.vx * dt;
+      d.mesh.position.y += d.vy * dt;
+      d.mesh.position.z += d.vz * dt;
+      if (d.mesh.position.y <= 0.08) {
+        d.mesh.position.y = 0.08;
+        d.vy = Math.abs(d.vy) * 0.36;
+        d.vx *= 0.72;
+        d.vz *= 0.72;
+      }
+      d.mesh.rotation.x += d.rx * dt;
+      d.mesh.rotation.z += d.rz * dt;
+      if (d.life >= d.maxLife) {
+        this.scene.remove(d.mesh);
+        d.mesh.geometry.dispose();
+        (d.mesh.material as THREE.Material).dispose();
+        this.debrisPool.splice(i, 1);
+      }
+    }
+
+    // Persistent engine hood steam when front is crumpled or overall damage >= 45%
+    if (this.carDamage.front > 0.35 || this.carDamage.overall >= 45) {
+      this.hoodSteamCooldown -= dt;
+      if (this.hoodSteamCooldown <= 0) {
+        this.hoodSteamCooldown = 0.22;
+        const cfx = Math.sin(this.heading);
+        const cfz = Math.cos(this.heading);
+        this.spawnSmoke(this.px + cfx * 1.45, 1.15 + this.autoRepairWorld.getCarLiftY(), this.pz + cfz * 1.45, 0.75);
+      }
+    }
 
     // Update Bus Stops, School Teacher NPC, Salon & Animated City Bus
     const busDur = 2.6;
@@ -4714,6 +5385,25 @@ export class TashkentTaxiEngine {
     this.updateWeatherParticles(dt);
     this.updateBeacons(this.elapsed);
 
+    // Step Airplane Cabin Flight Sequence
+    if (this.flightState.phase !== 'idle' && this.flightState.phase !== 'arrived') {
+      const fRes = stepFlightState(this.flightState, dt);
+      this.flightState = fRes.next;
+      this.flightCabinWorld.update(dt, this.elapsed, this.flightState, this.timeOfDay);
+      if (fRes.takeoffNow) {
+        this.audio.playPlaneEngine?.();
+        this.showToast('Samolyot havoga ko‘tarilmoqda! Kamarlarni taqing!', 'gold');
+      } else if (fRes.landingNow) {
+        this.showToast(`${this.flightState.destinationName} aeroportiga qo‘nish boshlandi!`, 'teal');
+      }
+      if (fRes.arrivedNow) {
+        const destId = this.flightState.destinationId;
+        this.flightState = createIdleFlightState();
+        this.flightCabinWorld.group.visible = false;
+        this.fastTravelTo(destId);
+      }
+    }
+
     if (this.phase === 'playing') {
       if (this.carAnim) {
         const anim = this.carAnim;
@@ -4789,6 +5479,29 @@ export class TashkentTaxiEngine {
         this.updateInterior(dt);
         this.updateCameraInterior(dt);
         this.audio.updateEngine(0, false, false);
+      }
+
+      // Override camera cleanly for cinematic Police Transport, Prison Cell, and 3D Airplane Cabin!
+      if (this.flightState.phase !== 'idle' && this.flightState.phase !== 'arrived') {
+        const pose = this.flightCabinWorld.getCameraPose(
+          this.flightState.cabinView,
+          this.elapsed,
+          this.flightState.turbulence,
+        );
+        this.camera.position.copy(pose.pos);
+        this.camera.lookAt(pose.look);
+      } else if (this.prisonState.stage === 'transporting' && this.arrestPoliceUnit) {
+        const pu = this.arrestPoliceUnit;
+        const backX = pu.x - Math.sin(pu.heading) * 11;
+        const backZ = pu.z - Math.cos(pu.heading) * 11;
+        this.camPos.lerp(new THREE.Vector3(backX, 5.2, backZ), Math.min(1, dt * 5));
+        this.camera.position.copy(this.camPos);
+        this.camera.lookAt(pu.x, 1.4, pu.z);
+      } else if (this.prisonState.stage === 'jailed') {
+        // Frame the seated player inside the barred prison cell from the corridor
+        const viewSide = this.footX < PRISON_ZONE.x ? 1 : -1;
+        this.camera.position.set(this.footX + viewSide * 5.6, 2.55, this.footZ + 1.2);
+        this.camera.lookAt(this.footX, 0.95, this.footZ);
       }
 
       // Smoothly sync position & update remote multiplayer avatars
@@ -4969,14 +5682,38 @@ export class TashkentTaxiEngine {
     const nextZ = this.pz + (fz * this.speed + rz * this.lateralVel) * dt;
 
     const col = resolveBuildingCollisions(nextX, nextZ, car.width * 0.68, this.world.colliders);
-    if (col.collided && Math.abs(this.speed) > 4.5) {
+    if (col.collided && Math.abs(this.speed) > 4.2) {
       const impactStrength = Math.min(1, Math.abs(this.speed) / 28);
+      const normX = col.x - nextX;
+      const normZ = col.z - nextZ;
+      const zone = detectImpactZone(this.heading, normX, normZ, this.speed >= 0 ? 1 : -1);
+      this.carDamage = applyCrashDamage(this.carDamage, zone, impactStrength);
+      this.crashWobbleTimer = 0.72;
+      this.crashWobbleZone = zone;
+
+      // Spawn sparks, debris shards, and smoke directly at exact contact wall face!
+      const hitX =
+        zone === 'front' ? col.x + fx * (car.length * 0.48) :
+        zone === 'rear' ? col.x - fx * (car.length * 0.48) :
+        zone === 'right' ? col.x + rx * (car.width * 0.5) : col.x - rx * (car.width * 0.5);
+      const hitZ =
+        zone === 'front' ? col.z + fz * (car.length * 0.48) :
+        zone === 'rear' ? col.z - fz * (car.length * 0.48) :
+        zone === 'right' ? col.z + rz * (car.width * 0.5) : col.z - rz * (car.width * 0.5);
+
       this.audio.playCrash(impactStrength);
-      this.spawnBurst(this.px, 0.9, this.pz, 12, _cSpark, 6.5);
-      this.trauma = Math.min(1, this.trauma + 0.35 + impactStrength * 0.4);
-      this.hitstopTimer = impactStrength > 0.45 ? 0.045 : 0;
-      this.speed *= -0.25;
+      this.spawnBurst(hitX, 0.88, hitZ, 22, _cSpark, 7.2);
+      this.spawnSmoke(hitX, 0.92, hitZ, 1.05);
+      this.spawnCrashDebris(hitX, 0.85, hitZ, 8 + Math.round(impactStrength * 6));
+      this.trauma = Math.min(1, this.trauma + 0.4 + impactStrength * 0.45);
+      this.hitstopTimer = impactStrength > 0.35 ? 0.05 : 0;
+      this.speed *= -0.28;
       if (this.ridingJob) this.ridingJob.roughDrivingCount += 1;
+      this.showToast(
+        `Pachoq! (${getImpactZoneLabelUz(zone)} · ${this.carDamage.overall}%) — Ustaxonaga boring!`,
+        'warn',
+      );
+      this.emitHud();
     } else if (col.collided) {
       this.speed *= 0.6;
     }
@@ -5038,11 +5775,45 @@ export class TashkentTaxiEngine {
       const hp = 1 - this.upgradeHopTimer / 0.52;
       upgradeHop = Math.sin(hp * Math.PI * 2) * (1 - hp) * 0.24;
     }
-    this.playerRig.root.position.set(this.px, 0, this.pz);
+    let wobblePitch = 0;
+    let wobbleRoll = 0;
+    let repairBounce = 0;
+    if (this.crashWobbleTimer > 0) {
+      this.crashWobbleTimer = Math.max(0, this.crashWobbleTimer - dt);
+      const decay = this.crashWobbleTimer / 0.72;
+      const osc = Math.sin(this.elapsed * 42) * decay;
+      if (this.crashWobbleZone === 'front') wobblePitch = -0.14 * osc;
+      else if (this.crashWobbleZone === 'rear') wobblePitch = 0.14 * osc;
+      else if (this.crashWobbleZone === 'left') wobbleRoll = -0.14 * osc;
+      else wobbleRoll = 0.14 * osc;
+    }
+    if (this.carRepairState.phase === 'hammering') {
+      repairBounce = Math.abs(Math.sin(this.elapsed * 18)) * 0.05;
+    }
+    const def = computeZoneDeformation(this.carDamage);
+    const liftY = this.autoRepairWorld.getCarLiftY();
+    this.playerRig.root.position.set(this.px, liftY, this.pz);
     this.playerRig.root.rotation.y = this.heading;
-    this.playerRig.bodyGroup.position.y = idleBreath + driveBounce + upgradeHop;
-    this.playerRig.bodyGroup.rotation.x = this.bodyPitch;
-    this.playerRig.bodyGroup.rotation.z = this.bodyRoll;
+    this.playerRig.bodyGroup.scale.set(def.scaleX, def.scaleY, def.scaleZ);
+    this.playerRig.bodyGroup.position.set(def.offsetX, idleBreath + driveBounce + upgradeHop + repairBounce, def.offsetZ);
+    this.playerRig.bodyGroup.rotation.x = this.bodyPitch + def.tiltX + wobblePitch;
+    this.playerRig.bodyGroup.rotation.z = this.bodyRoll + def.tiltZ + wobbleRoll;
+
+    // Update dark crumpled dent creases on matching car panels
+    this.ensureDentOverlays();
+    if (this.dentOverlays) {
+      const updatePanel = (m: THREE.Mesh, val: number) => {
+        m.visible = val > 0.06;
+        if (m.visible) {
+          m.scale.setScalar(0.65 + val * 0.72);
+          (m.material as THREE.MeshStandardMaterial).opacity = Math.min(0.92, val * 1.15);
+        }
+      };
+      updatePanel(this.dentOverlays.front, this.carDamage.front);
+      updatePanel(this.dentOverlays.rear, this.carDamage.rear);
+      updatePanel(this.dentOverlays.left, this.carDamage.left);
+      updatePanel(this.dentOverlays.right, this.carDamage.right);
+    }
 
     for (const w of this.playerRig.wheels) w.rotation.x = this.wheelSpin;
     for (const p of this.playerRig.frontSteerPivots) p.rotation.y = this.steerAngle;
@@ -5298,8 +6069,10 @@ export class TashkentTaxiEngine {
   }
 
   private updatePedestrians(dt: number): void {
+    const isRaining = this.weather === 'rain';
+    const speedMult = isRaining ? 1.35 : 1;
     for (const p of this.pedestrians) {
-      p.pos += p.dir * p.speed * dt;
+      p.pos += p.dir * p.speed * speedMult * dt;
       if (p.pos > p.maxPos) {
         p.pos = p.maxPos;
         p.dir = -1;
@@ -5314,12 +6087,18 @@ export class TashkentTaxiEngine {
         p.group.position.set(p.fixedCoord, 0.08, p.pos);
         p.group.rotation.y = p.dir === 1 ? 0 : Math.PI;
       }
-      p.walkPhase += dt * p.speed * 4.4;
-      const swing = Math.sin(p.walkPhase) * 0.55;
+      p.walkPhase += dt * p.speed * speedMult * 4.4;
+      const swing = Math.sin(p.walkPhase) * (isRaining ? 0.68 : 0.55);
       p.leftLeg.rotation.x = swing;
       p.rightLeg.rotation.x = -swing;
       p.leftArm.rotation.x = -swing * 0.75;
-      p.rightArm.rotation.x = swing * 0.75;
+      p.rightArm.rotation.x = isRaining ? -1.05 : swing * 0.75;
+      if (p.umbrella) {
+        const targetScale = isRaining ? 1 : 0.01;
+        const nextScale = THREE.MathUtils.damp(p.umbrella.scale.x, targetScale, 8, dt);
+        p.umbrella.scale.setScalar(nextScale);
+        p.umbrella.visible = nextScale > 0.04;
+      }
     }
   }
 
@@ -5382,6 +6161,7 @@ export class TashkentTaxiEngine {
   }
 
   private updateWeatherParticles(dt: number): void {
+    this.weatherAccum = stepWeatherAccumulation(this.weatherAccum, this.weather, dt);
     const cx = this.playerMode === 'on_foot' ? this.footX : this.px;
     const cz = this.playerMode === 'on_foot' ? this.footZ : this.pz;
     const flash = this.enhancedWeather.update(
@@ -5390,9 +6170,49 @@ export class TashkentTaxiEngine {
       this.weather,
       cx,
       cz,
-      this.isInAnyInterior(),
+      this.isInAnyInterior() || this.flightState.phase !== 'idle',
+      this.weatherAccum.rainLevel,
+      this.weatherAccum.snowLevel,
     );
+    // Wet tire water spray / snow powder plume behind driving car wheels
+    if (
+      this.playerMode === 'driving' &&
+      !this.isInAnyInterior() &&
+      this.flightState.phase === 'idle' &&
+      Math.abs(this.speed) > 3.2 &&
+      (this.weatherAccum.rainLevel > 0.14 || this.weatherAccum.snowLevel > 0.14)
+    ) {
+      this.wheelWakeCooldown -= dt;
+      if (this.wheelWakeCooldown <= 0) {
+        this.wheelWakeCooldown = 0.08;
+        const bx = this.px - Math.sin(this.heading) * 2.1;
+        const bz = this.pz - Math.cos(this.heading) * 2.1;
+        const rx = Math.cos(this.heading) * 0.72;
+        const rz = -Math.sin(this.heading) * 0.72;
+        const isSnowWake = this.weatherAccum.snowLevel >= this.weatherAccum.rainLevel;
+        const wakeColor = isSnowWake ? new THREE.Color(0xf0f9ff) : new THREE.Color(0x93c5fd);
+        this.spawnBurst(bx + rx, 0.25, bz + rz, 2, wakeColor, isSnowWake ? 2.4 : 3.2);
+        this.spawnBurst(bx - rx, 0.25, bz - rz, 2, wakeColor, isSnowWake ? 2.4 : 3.2);
+      }
+    }
     this.lightningFlash = flash;
+    // Rain-on-metal roof ticks, puddle splashes & thunder rumble audio immersion
+    this.rainAudioCooldown = Math.max(0, this.rainAudioCooldown - dt);
+    this.thunderAudioCooldown = Math.max(0, this.thunderAudioCooldown - dt);
+    if (this.weather === 'rain' && !this.isInAnyInterior() && this.flightState.phase === 'idle') {
+      if (this.rainAudioCooldown <= 0) {
+        this.rainAudioCooldown = this.playerMode === 'driving' && Math.abs(this.speed) > 6 ? 0.24 : 0.42;
+        if (this.playerMode === 'driving' && Math.abs(this.speed) > 8 && Math.random() < 0.35) {
+          this.audio.playPuddleSplash();
+        } else {
+          this.audio.playRainMetalTick();
+        }
+      }
+      if (flash > 0.35 && this.thunderAudioCooldown <= 0) {
+        this.thunderAudioCooldown = 5.5;
+        this.audio.playThunderRumble();
+      }
+    }
     if (flash > 0.02 || this.lastLightningFlashApplied > 0.02) {
       const profile = getWeatherAtmosphereProfile(this.weather, this.timeOfDay, flash);
       this.hemiLight.intensity = profile.hemiIntensity;
@@ -5474,6 +6294,31 @@ export class TashkentTaxiEngine {
   }
 
   private updateOnFoot(dt: number): void {
+    if (this.farmWorkAnim) {
+      const work = this.farmWorkAnim;
+      work.timer -= dt;
+      if (!work.halfFired && work.timer <= 1.2) {
+        work.halfFired = true;
+        this.livingCity.triggerFarmBurst(work.plotIndex);
+        this.audio.playFarmWork(work.kind);
+      }
+      const clipMap = {
+        plow: 'FarmPlow',
+        plant: 'FarmPlant',
+        water: 'FarmWater',
+        harvest: 'FarmHarvest',
+      } as const;
+      this.riggedChar.play(clipMap[work.kind], 0.14);
+      this.riggedChar.update(dt);
+      this.playerAvatar.group.position.set(this.footX, 0, this.footZ);
+      this.playerAvatar.group.rotation.y = this.footYaw;
+      if (work.timer <= 0) {
+        this.farmWorkAnim = null;
+        this.riggedChar.play('Idle', 0.18);
+      }
+      return;
+    }
+
     const moveFwd =
       (this.keys.has('KeyW') || this.keys.has('ArrowUp') ? 1 : 0) -
       (this.keys.has('KeyS') || this.keys.has('ArrowDown') ? 1 : 0) +
@@ -6215,6 +7060,18 @@ export class TashkentTaxiEngine {
             sublabel: `${formatSom(CAR_WASH_PRICE)} · Tozalik ${Math.round(100 - this.carDirt)}%`,
             id: 'car_wash',
           };
+        } else if (Math.hypot(ax - AUTO_REPAIR_ZONE.x, az - AUTO_REPAIR_ZONE.z) < AUTO_REPAIR_ZONE.interactRadius) {
+          this.nearbyLandmark = null;
+          const rCost = calculateRepairCost(this.carDamage);
+          nearbyAction = {
+            type: 'auto_repair',
+            label: 'Ustaxona · Mashina tuzatish',
+            sublabel:
+              this.carDamage.overall > 0
+                ? `Pachoq ${this.carDamage.overall}% · ${formatSom(rCost)}`
+                : 'Mashina soz holatda (0% pachoq)',
+            id: 'auto_repair',
+          };
         } else if (Math.hypot(ax - HOSPITAL_ZONE.x, az - HOSPITAL_ZONE.z) < HOSPITAL_ZONE.interactRadius) {
           this.nearbyLandmark = null;
           nearbyAction = {
@@ -6238,6 +7095,14 @@ export class TashkentTaxiEngine {
             label: 'To‘pni tepish [E]',
             sublabel: `Hisob: ${this.footballState.scoreBlue} : ${this.footballState.scoreRed}`,
             id: 'football',
+          };
+        } else if (Math.hypot(ax - AIRPORT_RUNWAY_ZONE.x, az - AIRPORT_RUNWAY_ZONE.z) < AIRPORT_RUNWAY_ZONE.interactRadius) {
+          this.nearbyLandmark = null;
+          nearbyAction = {
+            type: 'airport',
+            label: 'Aeroport · Uchish [E]',
+            sublabel: 'Boshqa shaharlarga samolyotda uchish',
+            id: 'airport',
           };
         } else if (YPX_INTERSECTION_POSTS.some((p) => Math.hypot(ax - p.x, az - p.z) < 12)) {
           this.nearbyLandmark = null;
@@ -6437,6 +7302,20 @@ export class TashkentTaxiEngine {
       jailMealCooldownSec: this.prisonState.mealCooldownSec,
       jailMealsClaimed: this.prisonState.mealsClaimed,
       jailEscapeAlert: this.prisonState.escapeAlert,
+      carDamagePct: this.carDamage.overall,
+      carRepairPhase: this.carRepairState.phase,
+      carRepairProgress: this.carRepairState.progress,
+      carRepairCost: calculateRepairCost(this.carDamage),
+      flightPhase: this.flightState.phase,
+      flightCode: this.flightState.flightCode,
+      flightOrigin: this.flightState.originCity,
+      flightDestination: this.flightState.destinationName,
+      flightProgress: this.flightState.progress,
+      flightAltitudeM: this.flightState.altitudeM,
+      flightSpeedKmh: this.flightState.speedKmh,
+      flightCabinView: this.flightState.cabinView,
+      rainLevel: this.weatherAccum.rainLevel,
+      snowLevel: this.weatherAccum.snowLevel,
     });
   }
 
@@ -6464,6 +7343,13 @@ export class TashkentTaxiEngine {
     this.audio.dispose();
     this.facilities?.dispose();
     this.prisonWorld?.dispose();
+    this.parkAndSpainWorld?.dispose();
+    this.dubaiWorld?.dispose();
+    this.dubaiExpandedWorld?.dispose();
+    this.tashkentDistrictsWorld?.dispose();
+    this.ultraRealism?.dispose();
+    this.autoRepairWorld?.dispose();
+    this.flightCabinWorld?.dispose();
     this.riggedChar?.dispose();
     this.playerRig.dispose();
     for (const tc of this.traffic) tc.rig.dispose();

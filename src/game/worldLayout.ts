@@ -13,6 +13,13 @@ import {
   ROAD_XS,
   ROAD_ZS,
 } from './data';
+import { TASHKENT_12_DISTRICTS } from './tashkentDistrictsCatalog';
+import {
+  DUBAI_8_DISTRICTS,
+  DUBAI_EXPANDED_BOUNDS,
+  findNearestDubaiDistrict,
+  isInsideDubaiCity,
+} from './dubaiDistrictsCatalog';
 import type { BuildingCollider, RoutePoint } from './types';
 import { EXPANDED_WORLD_BOUNDS } from './worldExpansionCatalog';
 
@@ -30,6 +37,33 @@ export function groundHeightAt(x: number, z: number): number {
   // Flat Toshkent urban basin
   if (Math.abs(x) < CITY_HALF_SIZE + 32 && Math.abs(z) < CITY_HALF_SIZE + 32) {
     return 0;
+  }
+
+  // Flat Istirohat Bog‘i (Amusement Park) basin + connecting avenue
+  if (Math.abs(x) < 165 && z >= 520 && z <= 920) {
+    return 0;
+  }
+
+  // Flat Ispaniya (Madrid / Barselona) basin + connector boulevard
+  if (x >= -140 && x <= 520 && z >= 900 && z <= 1560) {
+    return 0;
+  }
+
+  // Flat Dubay (Full Expanded 8-District Metropolis: Downtown -> Palm Jumeirah)
+  if (
+    x >= 500 &&
+    x <= DUBAI_EXPANDED_BOUNDS.maxX + 20 &&
+    z >= DUBAI_EXPANDED_BOUNDS.minZ &&
+    z <= DUBAI_EXPANDED_BOUNDS.maxZ + 20
+  ) {
+    return 0;
+  }
+
+  // Flat basins for all 12 real geographic Tashkent districts
+  for (const d of TASHKENT_12_DISTRICTS) {
+    if (Math.abs(x - d.centerX) <= d.radius + 36 && Math.abs(z - d.centerZ) <= d.radius + 36) {
+      return 0;
+    }
   }
 
   // Flat Samarqand urban basin
@@ -82,7 +116,32 @@ export function groundHeightAt(x: number, z: number): number {
   );
   const distToSamarqand = Math.max(0, Math.max(Math.abs(x + 1450) - 410, Math.abs(z) - 360));
   const distToBuxoro = Math.max(0, Math.max(Math.abs(x + 1450) - 410, Math.abs(z + 1100) - 330));
-  const minDist = Math.min(distToToshkent, distToFargona, distToSamarqand, distToBuxoro);
+  const distToPark = Math.max(0, Math.max(Math.abs(x) - 165, Math.max(520 - z, z - 920)));
+  const distToSpain = Math.max(0, Math.max(Math.abs(x - 200) - 340, Math.abs(z - 1280) - 280));
+  const distToDubai = Math.max(
+    0,
+    Math.max(
+      DUBAI_EXPANDED_BOUNDS.minX - x,
+      x - (DUBAI_EXPANDED_BOUNDS.maxX + 20),
+      DUBAI_EXPANDED_BOUNDS.minZ - z,
+      z - (DUBAI_EXPANDED_BOUNDS.maxZ + 20),
+    ),
+  );
+  let distToTashkentDistrict = Infinity;
+  for (const d of TASHKENT_12_DISTRICTS) {
+    const dd = Math.max(0, Math.max(Math.abs(x - d.centerX) - (d.radius + 36), Math.abs(z - d.centerZ) - (d.radius + 36)));
+    if (dd < distToTashkentDistrict) distToTashkentDistrict = dd;
+  }
+  const minDist = Math.min(
+    distToToshkent,
+    distToFargona,
+    distToSamarqand,
+    distToBuxoro,
+    distToPark,
+    distToSpain,
+    distToDubai,
+    distToTashkentDistrict,
+  );
   const edgeT = Math.max(0, Math.min(1, minDist / 190));
   const smooth = edgeT * edgeT * (3 - 2 * edgeT);
 
@@ -101,6 +160,30 @@ export function isOnRoad(x: number, z: number, pad = 0): boolean {
   // Amir Temur central roundabout
   const r = Math.hypot(x, z);
   if (r >= 14 - pad && r <= 32 + pad) return true;
+
+  // Istirohat bog‘i avenue, Ispaniya plaza roads, and Dubay Marina boulevards
+  if (Math.abs(x) <= half + 4 && z >= 520 && z <= 820) return true;
+  if (Math.abs(x - 200) <= 180 && Math.abs(z - 1280) <= 150) return true;
+  if (x >= 830 && x <= 1455 && Math.abs(z - 1150) <= half + 6) return true;
+  if (Math.abs(x - 1080) <= half + 6 && z >= 930 && z <= 1370) return true;
+  if (Math.abs(x - 1120) <= half + 6 && z >= 1140 && z <= 2140) return true;
+  if (x >= 770 && x <= 1465 && (Math.abs(z - 1520) <= half + 5 || Math.abs(z - 1850) <= half + 5)) return true;
+  for (const d of DUBAI_8_DISTRICTS) {
+    if (Math.hypot(x - d.centerX, z - d.centerZ) <= 28) return true;
+  }
+
+  // 12 Tashkent districts primary cross-arteries & local roads
+  for (const d of TASHKENT_12_DISTRICTS) {
+    if (Math.abs(x - d.centerX) <= d.radius && Math.abs(z - d.centerZ) <= d.radius) {
+      if (Math.abs(x - d.centerX) <= half + 2 || Math.abs(z - d.centerZ) <= half + 2) return true;
+      if (
+        Math.abs(Math.abs(x - d.centerX) - d.radius * 0.55) <= half * 0.68 ||
+        Math.abs(Math.abs(z - d.centerZ) - d.radius * 0.55) <= half * 0.68
+      ) {
+        return true;
+      }
+    }
+  }
 
   // M39 highway (Toshkent <-> Samarqand)
   if (x >= -1060 - pad && x <= -510 + pad && Math.abs(z) <= half + 3) {
@@ -153,6 +236,17 @@ export function isOnRoad(x: number, z: number, pad = 0): boolean {
  * Returns which major city/zone the player is currently in.
  */
 export function getCityName(x: number, z = 0): string {
+  for (const d of TASHKENT_12_DISTRICTS) {
+    if (Math.hypot(x - d.centerX, z - d.centerZ) <= d.radius * 1.02) {
+      return `Toshkent · ${d.name}`;
+    }
+  }
+  if (isInsideDubaiCity(x, z)) {
+    const nearest = findNearestDubaiDistrict(x, z);
+    return `Dubay · ${nearest.district.name}`;
+  }
+  if (x >= -140 && x <= 520 && z >= 1020 && z <= 1560) return 'Ispaniya';
+  if (Math.abs(x) <= 165 && z >= 620 && z <= 900) return 'Istirohat bog‘i';
   if (x < -820 && z < -580) return 'Buxoro';
   if (x < -820 && z > 580) return 'Xiva';
   if (x < -820) return 'Samarqand';
@@ -293,7 +387,11 @@ export function resolveBuildingCollisions(
   }
 
   // Reinforced steel guardrail clamp along Qamchiq Dovoni canyon highway matching visible barriers!
-  if (outX > HIGHWAY_X_START + 20 && outX < HIGHWAY_X_END - 20) {
+  if (
+    outX > HIGHWAY_X_START + 20 &&
+    outX < HIGHWAY_X_END - 20 &&
+    Math.abs(outZ - HIGHWAY_Z) < 28
+  ) {
     const passLimit = 10.6;
     if (outZ < HIGHWAY_Z - passLimit) {
       outZ = HIGHWAY_Z - passLimit;

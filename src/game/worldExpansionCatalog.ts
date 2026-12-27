@@ -13,10 +13,10 @@ import type {
 } from './types.ts';
 
 export const EXPANDED_WORLD_BOUNDS = {
-  minX: -1920,
-  maxX: 2350,
-  minZ: -1500,
-  maxZ: 1520,
+  minX: -2050,
+  maxX: 2450,
+  minZ: -1580,
+  maxZ: 2280,
 };
 
 export const FAST_TRAVEL_DESTINATIONS: Array<{
@@ -81,6 +81,24 @@ export const FAST_TRAVEL_DESTINATIONS: Array<{
     z: 1080,
     heading: Math.PI,
     accent: '#6366f1',
+  },
+  {
+    id: 'ispania',
+    name: 'Ispaniya · Madrid',
+    subtitle: 'Plaza Mayor, Sagrada sobori, palmalar va favvora',
+    x: 200,
+    z: 1220,
+    heading: Math.PI,
+    accent: '#ef4444',
+  },
+  {
+    id: 'dubai',
+    name: 'Dubay · Marina & Burj',
+    subtitle: 'Burj Khalifa, raqsga tushuvchi favvora va lyuks villalar',
+    x: 1080,
+    z: 1150,
+    heading: Math.PI,
+    accent: '#22d3ee',
   },
 ];
 

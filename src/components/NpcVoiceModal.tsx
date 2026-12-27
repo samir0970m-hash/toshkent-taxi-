@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Mic, MicOff, Send, Volume2, VolumeX, X, Loader2 } from 'lucide-react';
+import { Mic, MicOff, Send, ShieldAlert, Volume2, VolumeX, X, Loader2 } from 'lucide-react';
+import { detectInsultText, NPC_INSULT_REACTIONS } from '../game/prisonAndWorldRules';
 import type { AiNpcProfile } from '../game/npcs';
 import type { TimeOfDay } from '../game/types';
 
@@ -14,6 +15,7 @@ interface NpcVoiceModalProps {
   timeOfDay: TimeOfDay;
   onClose: () => void;
   onSpeakingChange?: (speaking: boolean) => void;
+  onInsultNpc?: (npcName: string, line: string) => void;
 }
 
 interface SpeechRecognitionInstance {
@@ -34,7 +36,14 @@ function getSpeechRecognitionCtor(): (new () => SpeechRecognitionInstance) | nul
   return (w.SpeechRecognition || w.webkitSpeechRecognition || null) as (new () => SpeechRecognitionInstance) | null;
 }
 
-export function NpcVoiceModal({ npc, cityName, timeOfDay, onClose, onSpeakingChange }: NpcVoiceModalProps) {
+export function NpcVoiceModal({
+  npc,
+  cityName,
+  timeOfDay,
+  onClose,
+  onSpeakingChange,
+  onInsultNpc,
+}: NpcVoiceModalProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([{ role: 'npc', text: npc.greeting }]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
@@ -148,8 +157,21 @@ export function NpcVoiceModal({ npc, cityName, timeOfDay, onClose, onSpeakingCha
     setInput('');
     const nextHistory = [...messages, { role: 'user' as const, text }];
     setMessages(nextHistory);
-    setLoading(true);
     stopAudio();
+
+    if (detectInsultText(text)) {
+      const reaction = NPC_INSULT_REACTIONS[Math.floor(Math.random() * NPC_INSULT_REACTIONS.length)];
+      setMessages((prev) => [...prev, { role: 'npc', text: reaction }]);
+      setErrorMsg('Politsiya (102) chaqirildi! Qo‘lga olish boshlanmoqda...');
+      void playNpcVoice(reaction);
+      window.setTimeout(() => {
+        onInsultNpc?.(npc.name, text);
+        onClose();
+      }, 950);
+      return;
+    }
+
+    setLoading(true);
 
     try {
       const res = await fetch('/api/npc-chat', {
@@ -355,20 +377,32 @@ export function NpcVoiceModal({ npc, cityName, timeOfDay, onClose, onSpeakingCha
           </div>
 
           <div className="flex items-center justify-between gap-3 text-[11px] text-slate-400 px-0.5">
-            <span>Ovoz balandligi</span>
-            <input
-              type="range"
-              min={0}
-              max={1}
-              step={0.05}
-              value={voiceMuted ? 0 : volume}
-              onChange={(e) => {
-                const v = Number(e.target.value);
-                setVolume(v);
-                if (v > 0 && voiceMuted) setVoiceMuted(false);
-              }}
-              className="h-1.5 w-32 accent-amber-400 cursor-pointer"
-            />
+            <button
+              type="button"
+              data-testid="npc-insult-btn"
+              onClick={() => void sendMessage('Ey ahmoq, yo‘qol!')}
+              disabled={loading}
+              className="flex items-center gap-1 rounded-lg border border-rose-500/45 bg-rose-950/60 px-2.5 py-1 text-[10px] font-bold text-rose-300 hover:bg-rose-800/70 cursor-pointer disabled:opacity-50"
+            >
+              <ShieldAlert className="h-3 w-3" />
+              <span>So‘kinish (102)</span>
+            </button>
+            <div className="flex items-center gap-2">
+              <span>Ovoz</span>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={voiceMuted ? 0 : volume}
+                onChange={(e) => {
+                  const v = Number(e.target.value);
+                  setVolume(v);
+                  if (v > 0 && voiceMuted) setVoiceMuted(false);
+                }}
+                className="h-1.5 w-24 accent-amber-400 cursor-pointer"
+              />
+            </div>
           </div>
         </div>
       </div>

@@ -112,7 +112,7 @@ function makeSpeedSignTexture(limit: number): THREE.CanvasTexture {
   ctx.arc(128, 128, 92, 0, Math.PI * 2);
   ctx.fill();
   ctx.fillStyle = '#0f172a';
-  ctx.font = '900 96px system-ui, sans-serif';
+  ctx.font = limit >= 100 ? '900 84px system-ui, sans-serif' : '900 96px system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(String(limit), 128, 134);
@@ -663,19 +663,25 @@ export function buildCityFacilitiesWorld(): CityFacilitiesHandle {
   group.add(pitchGroup);
 
   // ===========================================================================
-  // 5. SPEED LIMIT ROAD SIGNS (60 / 100 km/h) & CROSSWALKS
+  // 5. SPEED LIMIT ROAD SIGNS (180 km/h) & CROSSWALKS
   // ===========================================================================
-  const signTex60 = trackTex(makeSpeedSignTexture(60));
-  const signTex100 = trackTex(makeSpeedSignTexture(100));
-  const signMat60 = trackMat(new THREE.MeshStandardMaterial({ map: signTex60, transparent: true, alphaTest: 0.25 }));
-  const signMat100 = trackMat(new THREE.MeshStandardMaterial({ map: signTex100, transparent: true, alphaTest: 0.25 }));
+  const signMatByLimit = new Map<number, THREE.MeshStandardMaterial>();
+  const getSignMat = (limit: number) => {
+    let mat = signMatByLimit.get(limit);
+    if (!mat) {
+      const tex = trackTex(makeSpeedSignTexture(limit));
+      mat = trackMat(new THREE.MeshStandardMaterial({ map: tex, transparent: true, alphaTest: 0.25 }));
+      signMatByLimit.set(limit, mat);
+    }
+    return mat;
+  };
   for (const s of SPEED_LIMIT_SIGN_SPOTS) {
     const sg = new THREE.Group();
     sg.position.set(s.x, 0, s.z);
     sg.rotation.y = s.rotY;
     const pole = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.08, 0.1, 3.2, 8)), steelMat);
     pole.position.y = 1.6;
-    const disc = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(1.15, 1.15)), s.limit >= 100 ? signMat100 : signMat60);
+    const disc = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(1.15, 1.15)), getSignMat(s.limit));
     disc.position.set(0, 3.15, 0.08);
     const discBack = disc.clone();
     discBack.position.z = -0.08;

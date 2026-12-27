@@ -2,7 +2,7 @@
   "entities": {
     "UserProfile": {
       "title": "UserProfile",
-      "description": "Authenticated player profile linked to Google Sign-In with chosen 3D character gender and display name.",
+      "description": "Authenticated player profile linked to Google Sign-In with chosen 3D character gender, age, display name, and cloud game save.",
       "type": "object",
       "properties": {
         "userId": {
@@ -30,6 +30,15 @@
           "type": "string",
           "enum": ["male", "female"],
           "description": "Selected rigged 3D character model (male or female)."
+        },
+        "age": {
+          "type": "integer",
+          "description": "Optional player age (5..99). Ages 12 and under use the smaller kid 3D character scale."
+        },
+        "saveDataJson": {
+          "type": "string",
+          "maxLength": 24000,
+          "description": "Compact JSON string of player money, owned cars, houses, upgrades, and city progress synced across sessions."
         },
         "photoURL": {
           "type": "string",

@@ -48,6 +48,8 @@ service cloud.firestore {
           'googleEmail',
           'playerName',
           'characterType',
+          'age',
+          'saveDataJson',
           'photoURL',
           'createdAt',
           'lastLogin',
@@ -65,13 +67,15 @@ service cloud.firestore {
         && data.playerName.size() <= 16
         && data.characterType is string
         && data.characterType in ['male', 'female']
+        && (!('age' in data) || (data.age is int && data.age >= 5 && data.age <= 99))
+        && (!('saveDataJson' in data) || (data.saveDataJson is string && data.saveDataJson.size() <= 24000))
         && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 512))
         && data.createdAt is timestamp
         && data.lastLogin is timestamp
         && data.updatedAt is timestamp;
     }
 
-    // Strict owner-only player profile documents (isolates googleEmail PII)
+    // Strict owner-only player profile documents (isolates googleEmail PII and cloud save)
     match /users/{userId} {
       allow get: if isValidId(userId) && isOwner(userId);
       allow list: if false;
@@ -92,8 +96,14 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          // Action 1: Update player display name and/or chosen 3D character
-          incoming().diff(existing()).affectedKeys().hasOnly(['playerName', 'characterType', 'updatedAt'])
+          // Action 1: Update player display name, 3D character, age, and/or cloud game save
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'playerName',
+            'characterType',
+            'age',
+            'saveDataJson',
+            'updatedAt'
+          ])
           // Action 2: Record latest Google login timestamp
           || (
             incoming().diff(existing()).affectedKeys().hasOnly(['lastLogin', 'updatedAt'])

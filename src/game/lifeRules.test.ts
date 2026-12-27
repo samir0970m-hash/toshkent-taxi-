@@ -56,6 +56,54 @@ test('farm cycle: plow, plant, water, grow faster in spring than winter, harvest
   assert.ok(h.earned > 0);
   assert.equal(h.save.money, preMoney + h.earned);
   assert.equal(h.save.farmPlots?.[2].stage, 'empty');
+  assert.equal(h.save.farmPlots?.[2].waterCount, 0);
+  assert.equal(h.save.farmPlots?.[2].waterCooldown, 0);
+});
+
+test('farm strictly enforces sequential order and watering cooldown/cap', () => {
+  const base = { ...createDefaultSave(), money: 200000, farmPlots: createDefaultFarmPlots() };
+  // Plot 4 starts empty -> cannot plant, water, or harvest out of order
+  assert.equal(plantFarmPlot(base, 4, 'paxta').ok, false);
+  assert.equal(waterFarmPlot(base, 4).ok, false);
+  assert.equal(harvestAndSellPlot(base, 4).ok, false);
+
+  // Plow -> cannot plow again, water, or harvest
+  const plowed = plowFarmPlot(base, 4);
+  assert.equal(plowed.ok, true);
+  assert.equal(plowFarmPlot(plowed.save, 4).ok, false);
+  assert.equal(waterFarmPlot(plowed.save, 4).ok, false);
+  assert.equal(harvestAndSellPlot(plowed.save, 4).ok, false);
+
+  // Plant -> cannot plow/plant/harvest yet
+  const planted = plantFarmPlot(plowed.save, 4, 'bugdoy');
+  assert.equal(planted.ok, true);
+  assert.equal(plowFarmPlot(planted.save, 4).ok, false);
+  assert.equal(plantFarmPlot(planted.save, 4, 'paxta').ok, false);
+  assert.equal(harvestAndSellPlot(planted.save, 4).ok, false);
+
+  // Water #1 triggers cooldown -> immediate second water is blocked
+  const w1 = waterFarmPlot(planted.save, 4);
+  assert.equal(w1.ok, true);
+  assert.equal(w1.save.farmPlots?.[4].waterCount, 1);
+  assert.equal(waterFarmPlot(w1.save, 4).ok, false);
+
+  // After cooldown clears, water #2 and #3 succeed -> ripe
+  const readyW2 = {
+    ...w1.save,
+    farmPlots: w1.save.farmPlots!.map((p) => (p.id === 4 ? { ...p, waterCooldown: 0 } : p)),
+  };
+  const w2 = waterFarmPlot(readyW2, 4);
+  assert.equal(w2.ok, true);
+  assert.equal(w2.save.farmPlots?.[4].waterCount, 2);
+
+  const readyW3 = {
+    ...w2.save,
+    farmPlots: w2.save.farmPlots!.map((p) => (p.id === 4 ? { ...p, waterCooldown: 0 } : p)),
+  };
+  const w3 = waterFarmPlot(readyW3, 4);
+  assert.equal(w3.ok, true);
+  assert.equal(w3.save.farmPlots?.[4].stage, 'ripe');
+  assert.equal(waterFarmPlot(w3.save, 4).ok, false);
 });
 
 test('YPX job exam enforces diploma requirement and unlocks rewards on pass', () => {

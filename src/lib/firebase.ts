@@ -18,6 +18,7 @@ import {
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 import {
+  clampPlayerAge,
   normalizePlayerName,
   validateCharacterType,
   validatePlayerName,
@@ -100,11 +101,15 @@ export interface PlayerProfileDoc {
   googleEmail: string;
   playerName: string;
   characterType: CharacterGender;
+  age?: number;
+  saveDataJson?: string;
   photoURL?: string;
   createdAt: Timestamp | string | null;
   lastLogin: Timestamp | string | null;
   updatedAt: Timestamp | string | null;
 }
+
+export const CLOUD_SAVE_MAX_BYTES = 24000;
 
 export async function signInWithGoogle(): Promise<User> {
   const res = await signInWithPopup(auth, googleProvider);
@@ -126,6 +131,11 @@ export async function fetchPlayerProfile(userId: string): Promise<PlayerProfileD
       googleEmail: data.googleEmail,
       playerName: data.playerName,
       characterType: validateCharacterType(data.characterType),
+      age: typeof data.age === 'number' ? clampPlayerAge(data.age) : undefined,
+      saveDataJson:
+        typeof data.saveDataJson === 'string' && data.saveDataJson.length <= CLOUD_SAVE_MAX_BYTES
+          ? data.saveDataJson
+          : undefined,
       photoURL: typeof data.photoURL === 'string' ? data.photoURL : undefined,
       createdAt: data.createdAt ?? null,
       lastLogin: data.lastLogin ?? null,
@@ -140,6 +150,8 @@ export async function saveNewPlayerProfile(
   user: User,
   rawName: string,
   characterType: CharacterGender,
+  age?: number,
+  saveDataJson?: string,
 ): Promise<PlayerProfileDoc> {
   const check = validatePlayerName(rawName);
   if (!check.ok) {
@@ -147,26 +159,37 @@ export async function saveNewPlayerProfile(
   }
   const cleanName = normalizePlayerName(rawName);
   const safeGender = validateCharacterType(characterType);
+  const safeAge = clampPlayerAge(age ?? 18);
   const safePhoto =
     typeof user.photoURL === 'string' && user.photoURL.length <= 512
       ? user.photoURL
       : '';
   const path = `users/${user.uid}`;
-  const payload = {
+  const payload: Record<string, unknown> = {
     userId: user.uid,
     googleEmail: (user.email ?? '').slice(0, 254),
     playerName: cleanName,
     characterType: safeGender,
+    age: safeAge,
     photoURL: safePhoto,
     createdAt: serverTimestamp(),
     lastLogin: serverTimestamp(),
     updatedAt: serverTimestamp(),
   };
+  if (typeof saveDataJson === 'string' && saveDataJson.length <= CLOUD_SAVE_MAX_BYTES) {
+    payload.saveDataJson = saveDataJson;
+  }
 
   try {
     await setDoc(doc(db, 'users', user.uid), payload);
     return {
-      ...payload,
+      userId: user.uid,
+      googleEmail: (user.email ?? '').slice(0, 254),
+      playerName: cleanName,
+      characterType: safeGender,
+      age: safeAge,
+      saveDataJson: typeof payload.saveDataJson === 'string' ? payload.saveDataJson : undefined,
+      photoURL: safePhoto,
       createdAt: new Date().toISOString(),
       lastLogin: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
@@ -190,13 +213,28 @@ export async function touchPlayerLastLogin(userId: string): Promise<void> {
 
 export async function updatePlayerProfileFields(
   userId: string,
-  updates: { playerName?: string; characterType?: CharacterGender },
-): Promise<{ playerName?: string; characterType?: CharacterGender }> {
+  updates: {
+    playerName?: string;
+    characterType?: CharacterGender;
+    age?: number;
+    saveDataJson?: string;
+  },
+): Promise<{
+  playerName?: string;
+  characterType?: CharacterGender;
+  age?: number;
+  saveDataJson?: string;
+}> {
   const path = `users/${userId}`;
   const patch: Record<string, unknown> = {
     updatedAt: serverTimestamp(),
   };
-  const result: { playerName?: string; characterType?: CharacterGender } = {};
+  const result: {
+    playerName?: string;
+    characterType?: CharacterGender;
+    age?: number;
+    saveDataJson?: string;
+  } = {};
 
   if (typeof updates.playerName === 'string') {
     const check = validatePlayerName(updates.playerName);
@@ -214,10 +252,35 @@ export async function updatePlayerProfileFields(
     result.characterType = safeGender;
   }
 
+  if (typeof updates.age === 'number') {
+    const safeAge = clampPlayerAge(updates.age);
+    patch.age = safeAge;
+    result.age = safeAge;
+  }
+
+  if (typeof updates.saveDataJson === 'string' && updates.saveDataJson.length <= CLOUD_SAVE_MAX_BYTES) {
+    patch.saveDataJson = updates.saveDataJson;
+    result.saveDataJson = updates.saveDataJson;
+  }
+
   try {
     await updateDoc(doc(db, 'users', userId), patch);
     return result;
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function syncGameSaveToCloud(userId: string, saveData: unknown): Promise<boolean> {
+  const json = JSON.stringify(saveData);
+  if (json.length > CLOUD_SAVE_MAX_BYTES) return false;
+  try {
+    await updateDoc(doc(db, 'users', userId), {
+      saveDataJson: json,
+      updatedAt: serverTimestamp(),
+    });
+    return true;
+  } catch {
+    return false;
   }
 }

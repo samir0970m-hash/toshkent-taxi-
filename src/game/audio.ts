@@ -871,6 +871,63 @@ export class TaxiAudioSystem {
     osc.stop(now + 0.38);
   }
 
+  public playThunderRumble(): void {
+    if (this.muted || !this.ctx || !this.noiseBuf) return;
+    const now = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuf;
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(160, now);
+    lp.frequency.exponentialRampToValueAtTime(52, now + 1.85);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.24, now + 0.18);
+    g.gain.exponentialRampToValueAtTime(0.06, now + 0.72);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 2.1);
+    src.connect(lp);
+    lp.connect(g);
+    this.connectSfx(g, true);
+    src.start(now);
+    src.stop(now + 2.15);
+  }
+
+  public playPuddleSplash(): void {
+    if (this.muted || !this.ctx || !this.noiseBuf) return;
+    const now = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuf;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1350 + Math.random() * 650, now);
+    bp.Q.value = 1.4;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.065, now + 0.03);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
+    src.connect(bp);
+    bp.connect(g);
+    this.connectSfx(g, false);
+    src.start(now);
+    src.stop(now + 0.36);
+  }
+
+  public playRainMetalTick(): void {
+    if (this.muted || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(1750 + Math.random() * 1450, now);
+    osc.frequency.exponentialRampToValueAtTime(640, now + 0.035);
+    g.gain.setValueAtTime(0.016, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.038);
+    osc.connect(g);
+    this.connectSfx(g, false);
+    osc.start(now);
+    osc.stop(now + 0.042);
+  }
+
   public playCardChime(): void {
     if (this.muted || !this.ctx) return;
     const now = this.ctx.currentTime;
@@ -1137,6 +1194,61 @@ export class TaxiAudioSystem {
     osc.stop(now + 0.24);
   }
 
+  public playRepairHammer(): void {
+    if (this.muted || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    [0, 0.14].forEach((offset, idx) => {
+      const t = now + offset;
+      const osc = this.ctx!.createOscillator();
+      const g = this.ctx!.createGain();
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(idx === 0 ? 520 : 460, t);
+      osc.frequency.exponentialRampToValueAtTime(160, t + 0.08);
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(0.065, t + 0.006);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.11);
+      osc.connect(g);
+      this.connectSfx(g, false);
+      osc.start(t);
+      osc.stop(t + 0.12);
+    });
+  }
+
+  public playRepairWeld(): void {
+    if (this.muted || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(110, now);
+    osc.frequency.linearRampToValueAtTime(220, now + 0.08);
+    osc.frequency.linearRampToValueAtTime(95, now + 0.18);
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.045, now + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+    osc.connect(g);
+    this.connectSfx(g, false);
+    osc.start(now);
+    osc.stop(now + 0.26);
+  }
+
+  public playRepairSpray(): void {
+    if (this.muted || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(1850, now);
+    osc.frequency.exponentialRampToValueAtTime(1100, now + 0.22);
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.032, now + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+    osc.connect(g);
+    this.connectSfx(g, false);
+    osc.start(now);
+    osc.stop(now + 0.28);
+  }
+
   public stopVoice(): void {
     if (this.currentAudio) {
       this.currentAudio.onended = null;
@@ -1257,6 +1369,34 @@ export class TaxiAudioSystem {
     } catch {
       this.setVoiceDucking(false);
     }
+  }
+
+  public playPlaneEngine(): void {
+    if (this.muted || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    const dur = 3.2;
+    const len = Math.floor(this.ctx.sampleRate * dur);
+    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i += 1) {
+      data[i] = (Math.random() * 2 - 1) * 0.35;
+    }
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(160, now);
+    lp.frequency.exponentialRampToValueAtTime(520, now + 1.8);
+    lp.frequency.exponentialRampToValueAtTime(240, now + dur);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.11, now + 0.9);
+    g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    src.connect(lp);
+    lp.connect(g);
+    this.connectSfx(g, false);
+    src.start(now);
+    src.stop(now + dur);
   }
 
   public dispose(): void {

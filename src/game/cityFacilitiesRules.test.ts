@@ -73,7 +73,9 @@ describe('cityFacilitiesRules', () => {
     assert.ok(PITCH_HALF_L > 10);
   });
 
-  it('enforces speed limits and evaluates traffic violations safely', () => {
+  it('enforces 180 km/h speed limits and evaluates traffic violations safely', () => {
+    assert.equal(CITY_SPEED_LIMIT_KMH, 180);
+    assert.equal(HIGHWAY_SPEED_LIMIT_KMH, 180);
     assert.equal(getSpeedLimitAt(0, 40), CITY_SPEED_LIMIT_KMH);
     assert.equal(getSpeedLimitAt(800, 0), HIGHWAY_SPEED_LIMIT_KMH);
     assert.equal(evaluateTrafficViolation(70, 60, 0).violation, false);

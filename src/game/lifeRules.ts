@@ -20,7 +20,41 @@ import type {
 
 export const FARM_PLOT_COUNT = 6;
 
-const STAGE_ORDER: CropStage[] = ['empty', 'plowed', 'seed', 'sprout', 'ripe'];
+export type FarmWorkKind = 'plow' | 'plant' | 'water' | 'harvest';
+
+export function getAllowedFarmAction(plot: FarmPlotState): FarmWorkKind | null {
+  if (plot.stage === 'empty') return 'plow';
+  if (plot.stage === 'plowed') return 'plant';
+  if (plot.stage === 'seed' || plot.stage === 'sprout') return 'water';
+  if (plot.stage === 'ripe') return 'harvest';
+  return null;
+}
+
+export function canPerformFarmAction(
+  plot: FarmPlotState,
+  action: FarmWorkKind,
+): { ok: boolean; reason?: string } {
+  const allowed = getAllowedFarmAction(plot);
+  if (allowed !== action) {
+    const orderMsg: Record<FarmWorkKind, string> = {
+      plow: 'Avval bo‘sh yerni haydang',
+      plant: 'Avval yer haydalgan bo‘lishi shart',
+      water: 'Avval urug‘ eking',
+      harvest: 'Hosil hali pishmagan (3× sug‘oring)',
+    };
+    return { ok: false, reason: orderMsg[action] };
+  }
+  if (action === 'water') {
+    const waterCount = plot.waterCount ?? 0;
+    if (waterCount >= REQUIRED_WATERINGS) {
+      return { ok: false, reason: 'Ekin allaqachon 3/3 sug‘orilgan, o‘sishini kuting' };
+    }
+    if ((plot.waterCooldown ?? 0) > 0.2) {
+      return { ok: false, reason: `Sug‘orish uchun ${Math.ceil(plot.waterCooldown ?? 0)}s kuting` };
+    }
+  }
+  return { ok: true };
+}
 
 export function createDefaultFarmPlots(): FarmPlotState[] {
   return Array.from({ length: FARM_PLOT_COUNT }, (_, id) => ({
@@ -169,13 +203,11 @@ export function waterFarmPlot(save: SaveState, plotId: number): { ok: boolean; r
   const idx = plots.findIndex((p) => p.id === plotId);
   if (idx < 0) return { ok: false, reason: 'Yer bo‘lagi topilmadi', save };
   const plot = plots[idx];
-  if (plot.stage !== 'seed' && plot.stage !== 'sprout') {
-    return { ok: false, reason: 'Faqat ekilgan ekinni sug‘orish mumkin', save };
+  const check = canPerformFarmAction(plot, 'water');
+  if (!check.ok) {
+    return { ok: false, reason: check.reason, save };
   }
   const waterCount = plot.waterCount ?? 0;
-  if ((plot.waterCooldown ?? 0) > 0.2) {
-    return { ok: false, reason: `Sug‘orish uchun ${Math.ceil(plot.waterCooldown ?? 0)}s kuting`, save };
-  }
   const nextWaterCount = Math.min(REQUIRED_WATERINGS, waterCount + 1);
   const nextProgress = Math.min(1, plot.progress + 0.34);
   const becomesSprout = plot.stage === 'seed' && (nextWaterCount >= 1 || nextProgress >= 0.9);
@@ -214,7 +246,15 @@ export function harvestAndSellPlot(
   const jobBonus = save.activeJobId === 'farmer' ? 1.25 : 1;
   const earned = Math.round((spec.sellPrice * jobBonus) / 1000) * 1000;
   const nextPlots = [...plots];
-  nextPlots[idx] = { ...plot, stage: 'empty', progress: 0, watered: false };
+  nextPlots[idx] = {
+    ...plot,
+    stage: 'empty',
+    progress: 0,
+    watered: false,
+    waterCount: 0,
+    waterCooldown: 0,
+    moisture: 45,
+  };
   return {
     ok: true,
     earned,

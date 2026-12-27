@@ -3,6 +3,8 @@ import { onAuthStateChanged, type User } from 'firebase/auth';
 import { AuthOnboardingModal } from './components/AuthOnboardingModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ProfileModal } from './components/ProfileModal';
+import { AirportModal } from './components/AirportModal';
+import { FlightCabinOverlay } from './components/FlightCabinOverlay';
 import { PrisonOverlay } from './components/PrisonOverlay';
 import { SmartphoneModal } from './components/SmartphoneModal';
 import { YandexAppModal } from './components/YandexAppModal';
@@ -19,11 +21,12 @@ import {
   logoutGoogle,
   saveNewPlayerProfile,
   signInWithGoogle,
+  syncGameSaveToCloud,
   touchPlayerLastLogin,
   updatePlayerProfileFields,
   type PlayerProfileDoc,
 } from './lib/firebase';
-import type { CharacterGender } from './game/profileRules';
+import { clampPlayerAge, type CharacterGender } from './game/profileRules';
 import { BankModal } from './components/BankModal';
 import { CafeModal } from './components/CafeModal';
 import { ClothingModal } from './components/ClothingModal';
@@ -61,6 +64,10 @@ import { FamilyModal } from './components/FamilyModal';
 import { SchoolModal } from './components/SchoolModal';
 import { WeatherOverlay } from './components/WeatherOverlay';
 import { VisualFilterOverlay } from './components/VisualFilterOverlay';
+import { IncomingOrderBanner } from './components/IncomingOrderBanner';
+import { TashkentDistrictsModal } from './components/TashkentDistrictsModal';
+import { DubaiDistrictsModal } from './components/DubaiDistrictsModal';
+import { generateYandexDriverOrders, type YandexIncomingOrder } from './game/yandexRules';
 import { createIdleRoadsideSnapshot } from './game/roadsideRules';
 import { SALON_FACE_CARE_COST } from './game/lifeSimCatalog';
 import {
@@ -71,7 +78,7 @@ import {
   readLibraryBook,
   welcomeChild,
 } from './game/lifeSimRules';
-import { CAR_MAP, SAVE_STORAGE_KEY, SERVICE_LOCATIONS } from './game/data';
+import { CAR_MAP, INITIAL_MONEY, SAVE_BACKUP_KEY, SAVE_STORAGE_KEY, SERVICE_LOCATIONS } from './game/data';
 import { SAMARKAND_LANDMARKS } from './game/lifeCatalog';
 import { DEFAULT_AVATAR_CUSTOM } from './game/worldExpansionCatalog';
 import {
@@ -139,13 +146,40 @@ import type {
 } from './game/types';
 
 function loadInitialSave(): SaveState {
-  try {
-    const raw = localStorage.getItem(SAVE_STORAGE_KEY);
-    if (!raw) return createDefaultSave();
-    return sanitizeSave(JSON.parse(raw));
-  } catch {
-    return createDefaultSave();
+  const tryParse = (key: string): SaveState | null => {
+    try {
+      const raw = localStorage.getItem(key);
+      if (!raw) return null;
+      return sanitizeSave(JSON.parse(raw));
+    } catch {
+      return null;
+    }
+  };
+  const primary = tryParse(SAVE_STORAGE_KEY);
+  const backup = tryParse(SAVE_BACKUP_KEY);
+  if (primary && backup) {
+    // Recover from backup if primary looks like a wiped starter state while backup has real progress
+    const primaryIsWiped =
+      primary.completedTrips === 0 &&
+      primary.totalEarned === 0 &&
+      primary.money === INITIAL_MONEY &&
+      (primary.bankBalance ?? 0) === 0;
+    const backupHasProgress =
+      backup.totalEarned > 0 ||
+      backup.completedTrips > 0 ||
+      backup.ownedCars.length > 1 ||
+      (backup.bankBalance ?? 0) > 0;
+    if (primaryIsWiped && backupHasProgress) {
+      try {
+        localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(backup));
+      } catch {
+        // ignore quota error
+      }
+      return backup;
+    }
+    return primary;
   }
+  return primary ?? backup ?? createDefaultSave();
 }
 
 export default function App() {
@@ -158,6 +192,8 @@ export default function App() {
   const [interiorHouseId, setInteriorHouseId] = useState<HouseId | null>(null);
   const [gasStationId, setGasStationId] = useState<string | null>(null);
   const [talkingNpcId, setTalkingNpcId] = useState<string | null>(null);
+  const [incomingOrder, setIncomingOrder] = useState<YandexIncomingOrder | null>(null);
+  const orderSeedRef = useRef(1);
   const [customGlbName, setCustomGlbName] = useState<string | null>(null);
   const [cart, setCart] = useState<ShopItemId[]>([]);
   const [username, setUsername] = useState<string>(() => getSavedUsername());
@@ -172,6 +208,16 @@ export default function App() {
       return 'male';
     }
   });
+  const [playerAge, setPlayerAge] = useState<number>(() => {
+    try {
+      const saved = localStorage.getItem('toshkent_player_age_v1');
+      return saved ? clampPlayerAge(Number(saved)) : 18;
+    } catch {
+      return 18;
+    }
+  });
+  const [cloudSyncedLabel, setCloudSyncedLabel] = useState<string | undefined>(undefined);
+  const cloudSyncTimerRef = useRef<number | null>(null);
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [onboardingDismissed, setOnboardingDismissed] = useState(() => {
@@ -181,6 +227,8 @@ export default function App() {
       return false;
     }
   });
+  const [districtsOpen, setDistrictsOpen] = useState(false);
+  const [dubaiDistrictsOpen, setDubaiDistrictsOpen] = useState(false);
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [friends, setFriends] = useState<FriendRecord[]>([]);
@@ -302,6 +350,20 @@ export default function App() {
     carDirt: 18,
     carWashPhase: 'idle',
     carWashProgress: 0,
+    carDamagePct: 0,
+    carRepairPhase: 'idle',
+    carRepairProgress: 0,
+    carRepairCost: 0,
+    flightPhase: 'idle',
+    flightCode: 'HY-041',
+    flightOrigin: 'Toshkent',
+    flightDestination: 'Samarqand',
+    flightProgress: 0,
+    flightAltitudeM: 0,
+    flightSpeedKmh: 0,
+    flightCabinView: 'aisle',
+    rainLevel: 0,
+    snowLevel: 0,
     footballScoreBlue: 0,
     footballScoreRed: 0,
     playerDisplayId: 'UZ-000000',
@@ -321,14 +383,48 @@ export default function App() {
     jailEscapeAlert: false,
   }));
 
+  // Track latest player coords without resetting periodic timers
+  const playerCoordsRef = useRef({ x: hud.playerX, z: hud.playerZ });
+  playerCoordsRef.current = { x: hud.playerX, z: hud.playerZ };
+
+  // Periodically surface an incoming OVQAT / TAXI order banner while driving freely
+  useEffect(() => {
+    if (hud.phase !== 'playing' || hud.playerMode !== 'driving' || activeModal !== 'none') return;
+    if (incomingOrder || hud.activeJob || hud.customGps) return;
+    const timer = window.setTimeout(() => {
+      const { x, z } = playerCoordsRef.current;
+      const orders = generateYandexDriverOrders(orderSeedRef.current++, x, z, 2);
+      if (orders[0]) setIncomingOrder(orders[0]);
+    }, 28000);
+    return () => window.clearTimeout(timer);
+  }, [hud.phase, hud.playerMode, hud.activeJob, hud.customGps, activeModal, incomingOrder]);
+
   const updateSave = useCallback((updater: (prev: SaveState) => SaveState) => {
-    const next = updater(saveRef.current);
+    const nextRaw = updater(saveRef.current);
+    const next: SaveState = {
+      ...nextRaw,
+      money: Number.isFinite(nextRaw.money) ? Math.max(0, Math.round(nextRaw.money)) : saveRef.current.money,
+      bankBalance: Number.isFinite(nextRaw.bankBalance ?? 0)
+        ? Math.max(0, Math.round(nextRaw.bankBalance ?? 0))
+        : (saveRef.current.bankBalance ?? 0),
+    };
     saveRef.current = next;
     setSave(next);
+    const json = JSON.stringify(next);
     try {
-      localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(next));
+      localStorage.setItem(SAVE_STORAGE_KEY, json);
+      localStorage.setItem(SAVE_BACKUP_KEY, json);
     } catch {
       // ignore quota error
+    }
+    if (auth.currentUser && json.length <= 24000) {
+      if (cloudSyncTimerRef.current) window.clearTimeout(cloudSyncTimerRef.current);
+      const uid = auth.currentUser.uid;
+      cloudSyncTimerRef.current = window.setTimeout(() => {
+        void syncGameSaveToCloud(uid, next).then((ok) => {
+          if (ok) setCloudSyncedLabel('Google bulutiga avtomatik saqlandi');
+        });
+      }, 2500);
     }
   }, []);
 
@@ -452,8 +548,25 @@ export default function App() {
             setPlayerProfile(existing);
             setCharacterGender(existing.characterType);
             setUsername(existing.playerName);
+            const restoredAge = clampPlayerAge(existing.age ?? 18);
+            setPlayerAge(restoredAge);
             engineRef.current?.setCharacterGender(existing.characterType);
+            engineRef.current?.setPlayerAge(restoredAge);
             engineRef.current?.setMultiplayerUsername(existing.playerName);
+            if (existing.saveDataJson) {
+              try {
+                const cloudParsed = sanitizeSave(JSON.parse(existing.saveDataJson));
+                if (cloudParsed.totalEarned > 0 || cloudParsed.completedTrips > 0 || cloudParsed.ownedCars.length > 1 || cloudParsed.money !== INITIAL_MONEY) {
+                  saveRef.current = cloudParsed;
+                  setSave(cloudParsed);
+                  localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(cloudParsed));
+                  localStorage.setItem(SAVE_BACKUP_KEY, JSON.stringify(cloudParsed));
+                  setCloudSyncedLabel('Google akkauntingizdan tiklandi');
+                }
+              } catch {
+                // ignore malformed cloud save
+              }
+            }
             setOnboardingDismissed(true);
             void touchPlayerLastLogin(user.uid).catch(() => undefined);
           }
@@ -465,10 +578,11 @@ export default function App() {
     return () => unsub();
   }, []);
 
-  // Apply persisted character gender whenever engine finishes initializing
+  // Apply persisted character gender and age whenever engine finishes initializing
   useEffect(() => {
     engineRef.current?.setCharacterGender(characterGender);
-  }, [characterGender]);
+    engineRef.current?.setPlayerAge(playerAge);
+  }, [characterGender, playerAge]);
 
   const handleGoogleLogin = useCallback(async () => {
     setAuthBusy(true);
@@ -481,8 +595,23 @@ export default function App() {
         setPlayerProfile(existing);
         setCharacterGender(existing.characterType);
         setUsername(existing.playerName);
+        const restoredAge = clampPlayerAge(existing.age ?? 18);
+        setPlayerAge(restoredAge);
         engineRef.current?.setCharacterGender(existing.characterType);
+        engineRef.current?.setPlayerAge(restoredAge);
         engineRef.current?.setMultiplayerUsername(existing.playerName);
+        if (existing.saveDataJson) {
+          try {
+            const cloudParsed = sanitizeSave(JSON.parse(existing.saveDataJson));
+            saveRef.current = cloudParsed;
+            setSave(cloudParsed);
+            localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(cloudParsed));
+            localStorage.setItem(SAVE_BACKUP_KEY, JSON.stringify(cloudParsed));
+            setCloudSyncedLabel('Google akkauntingizdan tiklandi');
+          } catch {
+            // ignore
+          }
+        }
         setOnboardingDismissed(true);
         engineRef.current?.startGame();
         void touchPlayerLastLogin(user.uid).catch(() => undefined);
@@ -495,22 +624,33 @@ export default function App() {
   }, []);
 
   const handleCompleteOnboarding = useCallback(
-    async (name: string, gender: CharacterGender) => {
+    async (name: string, gender: CharacterGender, age: number) => {
+      const safeAge = clampPlayerAge(age);
       setAuthBusy(true);
       setAuthError(null);
       try {
         if (firebaseUser) {
-          const created = await saveNewPlayerProfile(firebaseUser, name, gender);
+          const created = await saveNewPlayerProfile(
+            firebaseUser,
+            name,
+            gender,
+            safeAge,
+            JSON.stringify(saveRef.current),
+          );
           setPlayerProfile(created);
+          setCloudSyncedLabel('Google bulutiga saqlandi');
         }
         try {
           localStorage.setItem('toshkent_char_gender_v1', gender);
+          localStorage.setItem('toshkent_player_age_v1', String(safeAge));
         } catch {
           // ignore
         }
         setCharacterGender(gender);
+        setPlayerAge(safeAge);
         setUsername(name);
         engineRef.current?.setCharacterGender(gender);
+        engineRef.current?.setPlayerAge(safeAge);
         engineRef.current?.setMultiplayerUsername(name);
         setOnboardingDismissed(true);
         setActiveModal('none');
@@ -525,11 +665,14 @@ export default function App() {
   );
 
   const handleSaveProfileModal = useCallback(
-    async (nextName: string, nextGender: CharacterGender) => {
+    async (nextName: string, nextGender: CharacterGender, nextAge: number) => {
+      const safeAge = clampPlayerAge(nextAge);
       if (firebaseUser && playerProfile) {
         await updatePlayerProfileFields(firebaseUser.uid, {
           playerName: nextName,
           characterType: nextGender,
+          age: safeAge,
+          saveDataJson: JSON.stringify(saveRef.current),
         });
         setPlayerProfile((prev) =>
           prev
@@ -537,19 +680,24 @@ export default function App() {
                 ...prev,
                 playerName: nextName,
                 characterType: nextGender,
+                age: safeAge,
                 updatedAt: new Date().toISOString(),
               }
             : prev,
         );
+        setCloudSyncedLabel('Google bulutiga saqlandi');
       }
       try {
         localStorage.setItem('toshkent_char_gender_v1', nextGender);
+        localStorage.setItem('toshkent_player_age_v1', String(safeAge));
       } catch {
         // ignore
       }
       setCharacterGender(nextGender);
+      setPlayerAge(safeAge);
       setUsername(nextName);
       engineRef.current?.setCharacterGender(nextGender);
+      engineRef.current?.setPlayerAge(safeAge);
       engineRef.current?.setMultiplayerUsername(nextName);
     },
     [firebaseUser, playerProfile],
@@ -773,6 +921,7 @@ export default function App() {
       setSave(res.save);
       try {
         localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(res.save));
+        localStorage.setItem(SAVE_BACKUP_KEY, JSON.stringify(res.save));
       } catch {
         // ignore
       }
@@ -789,6 +938,7 @@ export default function App() {
     setSave(res.save);
     try {
       localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(res.save));
+        localStorage.setItem(SAVE_BACKUP_KEY, JSON.stringify(res.save));
     } catch {
       // ignore
     }
@@ -803,6 +953,7 @@ export default function App() {
     setSave(finalSave);
     try {
       localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(finalSave));
+      localStorage.setItem(SAVE_BACKUP_KEY, JSON.stringify(finalSave));
     } catch {
       // ignore
     }
@@ -827,6 +978,7 @@ export default function App() {
     setSave(res.save);
     try {
       localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(res.save));
+        localStorage.setItem(SAVE_BACKUP_KEY, JSON.stringify(res.save));
     } catch {
       // ignore
     }
@@ -840,6 +992,7 @@ export default function App() {
     setSave(res.save);
     try {
       localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(res.save));
+        localStorage.setItem(SAVE_BACKUP_KEY, JSON.stringify(res.save));
     } catch {
       // ignore
     }
@@ -893,6 +1046,7 @@ export default function App() {
       setSave(nextSave);
       try {
         localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(nextSave));
+      localStorage.setItem(SAVE_BACKUP_KEY, JSON.stringify(nextSave));
       } catch {
         // ignore
       }
@@ -912,6 +1066,7 @@ export default function App() {
     setSave(nextSave);
     try {
       localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(nextSave));
+      localStorage.setItem(SAVE_BACKUP_KEY, JSON.stringify(nextSave));
     } catch {
       // ignore
     }
@@ -1001,6 +1156,7 @@ export default function App() {
       setSave(res.save);
       try {
         localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(res.save));
+        localStorage.setItem(SAVE_BACKUP_KEY, JSON.stringify(res.save));
       } catch {
         // ignore
       }
@@ -1016,6 +1172,7 @@ export default function App() {
     setSave(res.save);
     try {
       localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(res.save));
+        localStorage.setItem(SAVE_BACKUP_KEY, JSON.stringify(res.save));
     } catch {
       // ignore
     }
@@ -1029,6 +1186,7 @@ export default function App() {
     setSave(res.save);
     try {
       localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(res.save));
+        localStorage.setItem(SAVE_BACKUP_KEY, JSON.stringify(res.save));
     } catch {
       // ignore
     }
@@ -1057,10 +1215,11 @@ export default function App() {
           firebaseUser={firebaseUser}
           initialName={playerProfile?.playerName ?? ''}
           initialGender={characterGender}
+          initialAge={playerAge}
           busy={authBusy}
           errorMsg={authError}
           onGoogleLogin={() => void handleGoogleLogin()}
-          onCompleteProfile={(name, gender) => void handleCompleteOnboarding(name, gender)}
+          onCompleteProfile={(name, gender, age) => void handleCompleteOnboarding(name, gender, age)}
           onSkipGuest={() => {
             setOnboardingDismissed(true);
             setActiveModal('none');
@@ -1078,7 +1237,7 @@ export default function App() {
         />
       )}
 
-      {hud.phase !== 'title' && (
+      {hud.phase !== 'title' && hud.flightPhase === 'idle' && (
         <GameHud
           hud={hud}
           username={username}
@@ -1092,6 +1251,8 @@ export default function App() {
           onOpenHouses={() => handleOpenModal('houses')}
           onOpenShop={() => handleOpenModal('shop')}
           onOpenBank={() => handleOpenModal('bank')}
+          onOpenDistricts={() => setDistrictsOpen(true)}
+          onOpenDubaiDistricts={() => setDubaiDistrictsOpen(true)}
           onEnterBank3D={() => {
             setActiveModal('none');
             engineRef.current?.resume();
@@ -1163,6 +1324,40 @@ export default function App() {
           onOpenYandex={() => handleOpenModal('yandex')}
           onToggleDayNight={() => engineRef.current?.toggleDayNight()}
           onOpenSmartphone={() => handleOpenModal('smartphone')}
+          onRouteAutoRepair={() => engineRef.current?.routeToAutoRepair()}
+          onGpsTo={(x, z, label) => {
+            setActiveModal('none');
+            engineRef.current?.resume();
+            engineRef.current?.setCustomGps({ x, z, label });
+          }}
+          onTriggerIncomingOrder={() => {
+            const list = generateYandexDriverOrders(
+              orderSeedRef.current++,
+              hud.playerX,
+              hud.playerZ,
+              2,
+            );
+            const picked = list[0];
+            if (picked) {
+              setIncomingOrder(picked);
+            }
+          }}
+        />
+      )}
+
+      {hud.phase === 'playing' && activeModal === 'none' && incomingOrder && (
+        <IncomingOrderBanner
+          order={incomingOrder}
+          onAccept={(order) => {
+            setIncomingOrder(null);
+            engineRef.current?.resume();
+            engineRef.current?.setCustomGps({
+              x: order.pickupX,
+              z: order.pickupZ,
+              label: `${order.kind === 'eats' || order.kind === 'market' ? 'OVQAT' : 'TAXI'}: ${order.pickupLabel}`,
+            });
+          }}
+          onDecline={() => setIncomingOrder(null)}
         />
       )}
 
@@ -1220,7 +1415,9 @@ export default function App() {
           <WeatherOverlay
             weather={hud.weather}
             lightningFlash={hud.lightningFlash}
-            inInterior={hud.playerMode.startsWith('in_')}
+            inInterior={hud.playerMode.startsWith('in_') || hud.flightPhase !== 'idle'}
+            rainLevel={hud.rainLevel}
+            snowLevel={hud.snowLevel}
           />
         </>
       )}
@@ -1263,6 +1460,9 @@ export default function App() {
             timeOfDay={hud.timeOfDay}
             onSpeakingChange={(isSpeaking) => {
               engineRef.current?.setTalkingNpcState(talkingNpcId, isSpeaking);
+            }}
+            onInsultNpc={(npcName, line) => {
+              engineRef.current?.reportNpcInsult(npcName, line);
             }}
             onClose={() => {
               setTalkingNpcId(null);
@@ -1425,6 +1625,10 @@ export default function App() {
         <FarmModal
           save={save}
           onClose={() => handleOpenModal('none')}
+          onStartWork={(plotId, kind) => {
+            const idx = Math.max(0, (saveRef.current.farmPlots ?? []).findIndex((p) => p.id === plotId));
+            engineRef.current?.startFarmWorkAnimation(kind, idx, 2.4);
+          }}
           onPlow={(plotId) => {
             const res = plowFarmPlot(saveRef.current, plotId);
             if (res.ok) {
@@ -1612,7 +1816,36 @@ export default function App() {
         <FastTravelOverlay
           currentRegion={hud.regionName}
           onTravel={(cityId) => engineRef.current?.fastTravelTo(cityId)}
+          onOpenAirport={() => handleOpenModal('airport')}
           onClose={() => handleOpenModal('none')}
+        />
+      )}
+
+      {activeModal === 'airport' && (
+        <AirportModal
+          currentRegion={hud.regionName}
+          playerMoney={save.money}
+          onBookFlight={(cityId) => {
+            setActiveModal('none');
+            engineRef.current?.resume();
+            engineRef.current?.bookAirportFlight(cityId);
+          }}
+          onClose={() => handleOpenModal('none')}
+        />
+      )}
+
+      {hud.flightPhase !== 'idle' && (
+        <FlightCabinOverlay
+          flightPhase={hud.flightPhase}
+          flightCode={hud.flightCode}
+          origin={hud.flightOrigin}
+          destination={hud.flightDestination}
+          progress={hud.flightProgress}
+          altitudeM={hud.flightAltitudeM}
+          speedKmh={hud.flightSpeedKmh}
+          cabinView={hud.flightCabinView}
+          onChangeView={(view) => engineRef.current?.setFlightCabinView(view)}
+          onSkip={() => engineRef.current?.skipFlight()}
         />
       )}
 
@@ -1810,8 +2043,15 @@ export default function App() {
           photoURL={firebaseUser?.photoURL ?? null}
           playerName={playerProfile?.playerName ?? username}
           characterType={characterGender}
+          playerAge={playerAge}
           isGoogleLinked={Boolean(firebaseUser)}
+          cloudSyncedLabel={cloudSyncedLabel}
           onSaveProfile={handleSaveProfileModal}
+          onSyncCloudNow={async () => {
+            if (!firebaseUser) return;
+            const ok = await syncGameSaveToCloud(firebaseUser.uid, saveRef.current);
+            setCloudSyncedLabel(ok ? 'Google bulutiga saqlandi!' : 'Saqlashda xatolik');
+          }}
           onExportCharacterGlb={(gender) => void engineRef.current?.exportCharacterGlb(gender)}
           onLogout={() => void handleLogout()}
           onGoogleLogin={() => void handleGoogleLogin()}
@@ -1886,6 +2126,30 @@ export default function App() {
           onTitle={() => engineRef.current?.returnToTitle()}
         />
       )}
+
+      <TashkentDistrictsModal
+        open={districtsOpen}
+        playerX={hud.playerX}
+        playerZ={hud.playerZ}
+        onClose={() => setDistrictsOpen(false)}
+        onGps={(x, z, label) => engineRef.current?.setCustomGps({ x, z, label })}
+        onTeleport={(x, z, heading, label) => {
+          engineRef.current?.resume();
+          engineRef.current?.teleportToCoords(x, z, heading, label);
+        }}
+      />
+
+      <DubaiDistrictsModal
+        open={dubaiDistrictsOpen}
+        playerX={hud.playerX}
+        playerZ={hud.playerZ}
+        onClose={() => setDubaiDistrictsOpen(false)}
+        onGps={(x, z, label) => engineRef.current?.setCustomGps({ x, z, label })}
+        onTeleport={(x, z, heading, label) => {
+          engineRef.current?.resume();
+          engineRef.current?.teleportToCoords(x, z, heading, label);
+        }}
+      />
     </main>
     </ErrorBoundary>
   );

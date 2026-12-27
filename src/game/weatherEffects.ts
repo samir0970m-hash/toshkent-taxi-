@@ -134,14 +134,18 @@ export class EnhancedWeatherSystem {
 
   private readonly rainCount = 1400;
   private readonly splashCount = 110;
-  private readonly puddleCount = 28;
+  private readonly puddleCount = 42;
+  private readonly snowDriftCount = 58;
   private readonly snowCount = 1400;
   private readonly powderCount = 850;
   private readonly glintCount = 44;
+  private readonly leafCount = 220;
 
   private readonly rainMesh: THREE.InstancedMesh;
   private readonly splashMesh: THREE.InstancedMesh;
   private readonly puddleMesh: THREE.InstancedMesh;
+  private readonly snowDriftsMesh: THREE.InstancedMesh;
+  private readonly leavesMesh: THREE.InstancedMesh;
   private readonly rainMist: THREE.Points;
 
   private readonly snowFlakes: THREE.Points;
@@ -154,6 +158,20 @@ export class EnhancedWeatherSystem {
   private readonly rainDrops: RainDrop[] = [];
   private readonly splashes: SplashRing[] = [];
   private readonly puddles: Array<{ ox: number; oz: number; scale: number; rot: number }> = [];
+  private readonly snowDrifts: Array<{ ox: number; oz: number; sx: number; sy: number; sz: number; rot: number }> = [];
+  private readonly fallingLeaves: Array<{
+    ox: number;
+    y: number;
+    oz: number;
+    speedY: number;
+    phase: number;
+    rotX: number;
+    rotY: number;
+    rotZ: number;
+    spinX: number;
+    spinY: number;
+    scale: number;
+  }> = [];
   private readonly snowVelocities: Float32Array;
   private readonly snowPhases: Float32Array;
   private readonly powderVelocities: Float32Array;
@@ -248,9 +266,39 @@ export class EnhancedWeatherSystem {
 
     for (let i = 0; i < this.puddleCount; i++) {
       this.puddles.push({
-        ox: (Math.random() - 0.5) * 86,
-        oz: (Math.random() - 0.5) * 86,
-        scale: 0.7 + Math.random() * 1.15,
+        ox: (Math.random() - 0.5) * 92,
+        oz: (Math.random() - 0.5) * 92,
+        scale: 0.72 + Math.random() * 1.38,
+        rot: Math.random() * Math.PI * 2,
+      });
+    }
+
+    // ─── 3b. Accumulating 3D Sculpted Snowdrift Mounds ───
+    const driftGeo = new THREE.SphereGeometry(1.45, 10, 8);
+    driftGeo.scale(1.6, 0.34, 1.15);
+    const driftMat = new THREE.MeshStandardMaterial({
+      color: 0xf4f9ff,
+      roughness: 0.72,
+      metalness: 0.04,
+      transparent: true,
+      opacity: 0.92,
+    });
+    this.ownedGeos.push(driftGeo);
+    this.ownedMats.push(driftMat);
+    this.snowDriftsMesh = new THREE.InstancedMesh(driftGeo, driftMat, this.snowDriftCount);
+    this.snowDriftsMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.snowDriftsMesh.frustumCulled = false;
+    this.snowDriftsMesh.visible = false;
+    for (let i = 0; i < this.snowDriftCount; i++) {
+      // Keep mounds slightly away from dead-center road lane for pleasing shoulder snowdrifts
+      const angle = (i / this.snowDriftCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.4;
+      const dist = 7.5 + Math.random() * 44;
+      this.snowDrifts.push({
+        ox: Math.cos(angle) * dist,
+        oz: Math.sin(angle) * dist,
+        sx: 0.85 + Math.random() * 1.45,
+        sy: 0.45 + Math.random() * 0.95,
+        sz: 0.8 + Math.random() * 1.35,
         rot: Math.random() * Math.PI * 2,
       });
     }
@@ -413,10 +461,46 @@ export class EnhancedWeatherSystem {
     this.snowGlints = new THREE.Points(glintGeo, glintMat);
     this.snowGlints.frustumCulled = false;
 
+    // ─── 10. Wind-Blown Falling Tumbling Tree Leaves ───
+    const leafGeo = new THREE.PlaneGeometry(0.32, 0.16);
+    const leafMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.9,
+      depthWrite: false,
+    });
+    this.ownedGeos.push(leafGeo);
+    this.ownedMats.push(leafMat);
+    this.leavesMesh = new THREE.InstancedMesh(leafGeo, leafMat, this.leafCount);
+    this.leavesMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.leavesMesh.frustumCulled = false;
+    const leafPalette = [0x4ade80, 0x22c55e, 0x84cc16, 0xfacc15, 0xf59e0b, 0x16a34a];
+    const tmpLeafColor = new THREE.Color();
+    for (let i = 0; i < this.leafCount; i++) {
+      this.fallingLeaves.push({
+        ox: (Math.random() - 0.5) * 86,
+        y: Math.random() * 20 + 0.5,
+        oz: (Math.random() - 0.5) * 86,
+        speedY: 1.3 + Math.random() * 1.9,
+        phase: Math.random() * Math.PI * 2,
+        rotX: Math.random() * Math.PI,
+        rotY: Math.random() * Math.PI,
+        rotZ: Math.random() * Math.PI,
+        spinX: 1.4 + Math.random() * 3.2,
+        spinY: 1.1 + Math.random() * 2.8,
+        scale: 0.7 + Math.random() * 0.95,
+      });
+      this.leavesMesh.setColorAt(i, tmpLeafColor.setHex(leafPalette[i % leafPalette.length]));
+    }
+    if (this.leavesMesh.instanceColor) this.leavesMesh.instanceColor.needsUpdate = true;
+
     this.group.add(
       this.rainMesh,
       this.splashMesh,
       this.puddleMesh,
+      this.snowDriftsMesh,
+      this.leavesMesh,
       this.rainMist,
       this.boltMesh,
       this.snowFlakes,
@@ -455,13 +539,112 @@ export class EnhancedWeatherSystem {
     centerX: number,
     centerZ: number,
     isInterior: boolean,
+    rainLevel = 0.85,
+    snowLevel = 0.85,
   ): number {
-    if (weather === 'clear' || isInterior) {
+    const showPuddles = rainLevel > 0.02 || weather === 'rain';
+    const showSnowDrifts = snowLevel > 0.02 || weather === 'snow';
+    if (isInterior) {
       this.group.visible = false;
       this.lightningFlash = 0;
       return 0;
     }
     this.group.visible = true;
+
+    // ─── Wind-Blown Falling Leaves (gentle breeze on clear days, fierce gusts in rain/snow!) ───
+    const gust = 0.55 + 0.45 * Math.sin(elapsed * 0.45) * Math.sin(elapsed * 0.21 + 0.8);
+    const leafWindBoost = weather === 'rain' ? 2.4 : weather === 'snow' ? 1.85 : 0.75 + gust * 1.15;
+    this.leavesMesh.visible = true;
+    const lWindX = (2.1 + Math.sin(elapsed * 0.7) * 1.6) * leafWindBoost;
+    const lWindZ = (0.9 + Math.cos(elapsed * 0.5) * 1.1) * leafWindBoost;
+    for (let i = 0; i < this.leafCount; i++) {
+      const lf = this.fallingLeaves[i];
+      lf.y -= lf.speedY * (weather === 'rain' ? 1.35 : 0.88) * dt;
+      lf.ox += (lWindX + Math.sin(elapsed * 1.9 + lf.phase) * 1.25) * dt;
+      lf.oz += (lWindZ + Math.cos(elapsed * 1.5 + lf.phase) * 1.0) * dt;
+      lf.rotX += lf.spinX * (0.7 + leafWindBoost * 0.4) * dt;
+      lf.rotY += lf.spinY * dt;
+      lf.rotZ += Math.sin(elapsed * 3.1 + lf.phase) * 2.2 * dt;
+      if (lf.y < 0.08) {
+        lf.y = 14 + Math.random() * 11;
+        lf.ox = (Math.random() - 0.5) * 86;
+        lf.oz = (Math.random() - 0.5) * 86;
+      }
+      if (lf.ox > 45) lf.ox -= 90;
+      if (lf.ox < -45) lf.ox += 90;
+      if (lf.oz > 45) lf.oz -= 90;
+      if (lf.oz < -45) lf.oz += 90;
+      this.dummy.position.set(centerX + lf.ox, lf.y, centerZ + lf.oz);
+      this.dummy.rotation.set(lf.rotX, lf.rotY, lf.rotZ);
+      this.dummy.scale.setScalar(lf.scale);
+      this.dummy.updateMatrix();
+      this.leavesMesh.setMatrixAt(i, this.dummy.matrix);
+    }
+    this.leavesMesh.instanceMatrix.needsUpdate = true;
+
+    // Update persistent ground puddles & snowdrifts smoothly even after precipitation stops!
+    const gridStep = 16;
+    const snapX = Math.round(centerX / gridStep) * gridStep;
+    const snapZ = Math.round(centerZ / gridStep) * gridStep;
+
+    this.puddleMesh.visible = showPuddles;
+    if (showPuddles) {
+      const pMat = this.puddleMesh.material as THREE.MeshBasicMaterial;
+      const shimmer = 0.05 * Math.sin(elapsed * 2.4);
+      pMat.opacity = Math.min(0.92, Math.max(0, 0.2 + rainLevel * 0.72 + shimmer));
+      const scaleGrow = 0.45 + rainLevel * 0.85;
+      for (let i = 0; i < this.puddleCount; i++) {
+        const pd = this.puddles[i];
+        const ripplePulse = 1 + (weather === 'rain' ? Math.sin(elapsed * 3.1 + i * 1.3) * 0.04 : 0);
+        this.dummy.position.set(snapX + pd.ox, 0.088, snapZ + pd.oz);
+        this.dummy.rotation.set(0, pd.rot, 0);
+        this.dummy.scale.setScalar(pd.scale * scaleGrow * ripplePulse);
+        this.dummy.updateMatrix();
+        this.puddleMesh.setMatrixAt(i, this.dummy.matrix);
+      }
+      this.puddleMesh.instanceMatrix.needsUpdate = true;
+    }
+
+    this.snowDriftsMesh.visible = showSnowDrifts;
+    if (showSnowDrifts) {
+      const dMat = this.snowDriftsMesh.material as THREE.MeshStandardMaterial;
+      dMat.opacity = Math.min(0.96, 0.3 + snowLevel * 0.68);
+      const growXZ = 0.5 + snowLevel * 0.85;
+      const growY = 0.14 + snowLevel * 1.3;
+      for (let i = 0; i < this.snowDriftCount; i++) {
+        const dr = this.snowDrifts[i];
+        this.dummy.position.set(snapX + dr.ox, 0.04, snapZ + dr.oz);
+        this.dummy.rotation.set(0, dr.rot, 0);
+        this.dummy.scale.set(dr.sx * growXZ, dr.sy * growY, dr.sz * growXZ);
+        this.dummy.updateMatrix();
+        this.snowDriftsMesh.setMatrixAt(i, this.dummy.matrix);
+      }
+      this.snowDriftsMesh.instanceMatrix.needsUpdate = true;
+      const bMat = this.snowBlanket.material as THREE.MeshBasicMaterial;
+      bMat.opacity = Math.min(0.68, snowLevel * 0.68);
+      this.snowBlanket.visible = true;
+      this.snowBlanket.position.set(centerX, 0.045, centerZ);
+      this.snowGlints.visible = snowLevel > 0.12;
+      const gMat = this.snowGlints.material as THREE.PointsMaterial;
+      gMat.opacity = snowLevel * (0.34 + 0.42 * Math.abs(Math.sin(elapsed * 3.2)));
+      this.snowGlints.position.set(Math.round(centerX / 10) * 10, 0, Math.round(centerZ / 10) * 10);
+    } else {
+      this.snowBlanket.visible = false;
+      this.snowGlints.visible = false;
+    }
+
+    this.rainMesh.visible = weather === 'rain';
+    this.splashMesh.visible = weather === 'rain';
+    this.rainMist.visible = weather === 'rain';
+    this.snowFlakes.visible = weather === 'snow';
+    this.snowPowder.visible = weather === 'snow';
+    this.snowMist.visible = weather === 'snow';
+
+    if (weather === 'clear') {
+      this.boltMesh.visible = false;
+      this.lightningFlash = 0;
+      return 0;
+    }
 
     const windX = weather === 'rain' ? Math.sin(elapsed * 0.55) * 4.5 + 3.8 : Math.sin(elapsed * 0.42) * 3.8 + 1.4;
     const windZ = weather === 'rain' ? 1.8 : Math.cos(elapsed * 0.35) * 2.2;
@@ -514,21 +697,7 @@ export class EnhancedWeatherSystem {
       }
       this.splashMesh.instanceMatrix.needsUpdate = true;
 
-      // 3. Snap puddles onto a world-anchored grid around the player so they don't slide!
-      const gridStep = 14;
-      const snapX = Math.round(centerX / gridStep) * gridStep;
-      const snapZ = Math.round(centerZ / gridStep) * gridStep;
-      for (let i = 0; i < this.puddleCount; i++) {
-        const pd = this.puddles[i];
-        this.dummy.position.set(snapX + pd.ox, 0.085, snapZ + pd.oz);
-        this.dummy.rotation.set(0, pd.rot, 0);
-        this.dummy.scale.setScalar(pd.scale);
-        this.dummy.updateMatrix();
-        this.puddleMesh.setMatrixAt(i, this.dummy.matrix);
-      }
-      this.puddleMesh.instanceMatrix.needsUpdate = true;
-
-      // 4. Low drifting rain mist
+      // 3. Low drifting rain mist (puddles are updated progressively above)
       const mPos = this.rainMist.geometry.getAttribute('position') as THREE.BufferAttribute;
       for (let i = 0; i < mPos.count; i++) {
         const bx = this.mistOffsets[i * 3];
@@ -614,12 +783,6 @@ export class EnhancedWeatherSystem {
       smPos.setXYZ(i, centerX + wx, by + Math.sin(elapsed * 0.7 + i) * 0.3, centerZ + bz);
     }
     smPos.needsUpdate = true;
-
-    // 4. World-centered subtle frost veil + shimmering snow glints
-    this.snowBlanket.position.set(centerX, 0.03, centerZ);
-    const gMat = this.snowGlints.material as THREE.PointsMaterial;
-    gMat.opacity = 0.25 + 0.28 * Math.abs(Math.sin(elapsed * 2.8));
-    this.snowGlints.position.set(Math.round(centerX / 10) * 10, 0, Math.round(centerZ / 10) * 10);
 
     return 0;
   }

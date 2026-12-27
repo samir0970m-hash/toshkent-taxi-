@@ -1,5 +1,6 @@
 import React from 'react';
 import { AlertTriangle, Lock, ShieldAlert, Sparkles, UtensilsCrossed } from 'lucide-react';
+import { POLICE_OFFICER_GALLERY } from '../game/data';
 import { formatJailTimer } from '../game/prisonAndWorldRules';
 import type { HudSnapshot } from '../game/types';
 
@@ -41,24 +42,52 @@ export const PrisonOverlay: React.FC<PrisonOverlayProps> = ({
   if (hud.jailStage === 'arresting' || hud.jailStage === 'transporting' || hud.jailStage === 'escorting') {
     const label =
       hud.jailStage === 'arresting'
-        ? 'Qo‘llar orqaga qayirilib kishanlanmoqda... (Shiq!)'
+        ? 'Politsiya qo‘llaringizga kishan solmoqda...'
         : hud.jailStage === 'transporting'
           ? 'Politsiya mashinasida Qamoqxonaga olib ketilmoqda...'
-          : 'Qo‘riqchi kameraga olib bormoqda...';
+          : 'Qo‘riqchi sizni kameraga olib kirmoqda...';
+    const steps: Array<{ id: string; text: string }> = [
+      { id: 'arresting', text: '1. Kishan' },
+      { id: 'transporting', text: '2. Mashinada' },
+      { id: 'escorting', text: '3. Kameraga' },
+      { id: 'jailed', text: '4. Qamoqda' },
+    ];
+    const activeIdx = steps.findIndex((s) => s.id === hud.jailStage);
     return (
       <div
         data-testid="prison-cutscene-banner"
-        className="pointer-events-none fixed inset-x-0 bottom-24 z-40 flex justify-center px-4"
+        className="pointer-events-none fixed inset-x-0 bottom-20 z-40 flex justify-center px-4"
       >
         <div
-          className="rounded-xl border-2 border-sky-400/80 px-6 py-3 text-center shadow-2xl"
-          style={{ backgroundColor: 'rgba(9, 18, 36, 0.94)' }}
+          className="w-full max-w-md rounded-xl border-2 border-sky-400/80 px-5 py-3 text-center shadow-2xl"
+          style={{ backgroundColor: 'rgba(9, 18, 36, 0.95)' }}
         >
-          <div className="flex items-center justify-center gap-2 text-sm font-black text-amber-300">
-            <Lock className="h-4 w-4 text-rose-400" />
+          <div className="flex items-center justify-center gap-2.5 text-sm font-black text-amber-300">
+            <img
+              src={POLICE_OFFICER_GALLERY[hud.jailSeverity === 'serious' ? 0 : 2].src}
+              alt="YPX Inspektori"
+              className="h-10 w-10 rounded-lg border border-sky-400/60 bg-slate-100 object-cover object-top shrink-0"
+            />
+            <Lock className="h-4 w-4 text-rose-400 shrink-0" />
             <span>{label}</span>
           </div>
-          <div className="mt-1 text-xs text-slate-300">
+          <div className="mt-2 flex items-center justify-between gap-1.5 text-[10px] font-bold">
+            {steps.map((s, idx) => (
+              <span
+                key={s.id}
+                className={`flex-1 rounded-md py-1 ${
+                  idx < activeIdx
+                    ? 'bg-emerald-500/30 text-emerald-200'
+                    : idx === activeIdx
+                      ? 'bg-sky-500 text-slate-950'
+                      : 'bg-slate-800 text-slate-400'
+                }`}
+              >
+                {s.text}
+              </span>
+            ))}
+          </div>
+          <div className="mt-1.5 text-[11px] text-slate-300">
             {hud.jailCrimeLabel} · Jazo muddati: {hud.jailSeverity === 'serious' ? '5 daqiqa' : '1 daqiqa'}
           </div>
         </div>
@@ -113,8 +142,20 @@ export const PrisonOverlay: React.FC<PrisonOverlayProps> = ({
         </div>
       )}
 
-      <div className="mt-2.5 text-[10px] text-amber-200/90 bg-amber-500/10 border border-amber-400/30 rounded-lg px-2.5 py-1.5">
-        Cheklov: qamoqda o‘tirgan vaqtda ish, biznes va pul yig‘ish mumkin emas.
+      <div className="mt-2.5 flex items-center gap-2 rounded-lg bg-amber-500/10 border border-amber-400/30 px-2.5 py-1.5">
+        <div className="flex -space-x-2 shrink-0">
+          {POLICE_OFFICER_GALLERY.slice(0, 2).map((p) => (
+            <img
+              key={p.src}
+              src={p.src}
+              alt={p.label}
+              className="h-8 w-8 rounded-md border border-slate-700 bg-slate-100 object-cover object-top"
+            />
+          ))}
+        </div>
+        <span className="text-[10px] text-amber-200/90">
+          Cheklov: qamoqda o‘tirgan vaqtda ish, biznes va pul yig‘ish mumkin emas.
+        </span>
       </div>
 
       <div className="mt-3 flex gap-2">

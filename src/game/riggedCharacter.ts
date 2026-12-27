@@ -26,7 +26,11 @@ export type RiggedAnimName =
   | 'Sleep'
   | 'Eat'
   | 'UsePhone'
-  | 'StandUp';
+  | 'StandUp'
+  | 'FarmPlow'
+  | 'FarmPlant'
+  | 'FarmWater'
+  | 'FarmHarvest';
 
 export interface RiggedCharacterHandle {
   gender: CharacterGender;
@@ -231,6 +235,158 @@ function buildClips(): THREE.AnimationClip[] {
       posTrack('Hips', [0, 0.6], [[0, 0.54, 0], [0, neutralHipsY, 0]]),
       rotTrack('LeftUpperLeg', [0, 0.6], [[-1.4, 0, 0], [0, 0, 0]]),
       rotTrack('RightUpperLeg', [0, 0.6], [[-1.4, 0, 0], [0, 0, 0]]),
+    ]),
+    // Repeated two-handed digging / hoe swing motion
+    make('FarmPlow', 1.2, [
+      posTrack('Hips', [0, 0.3, 0.6, 0.9, 1.2], [
+        [0, neutralHipsY - 0.04, 0],
+        [0, neutralHipsY - 0.14, 0.04],
+        [0, neutralHipsY - 0.03, -0.02],
+        [0, neutralHipsY - 0.14, 0.04],
+        [0, neutralHipsY - 0.04, 0],
+      ]),
+      rotTrack('Spine', [0, 0.3, 0.6, 0.9, 1.2], [
+        [0.24, -0.1, 0],
+        [0.52, 0.12, 0],
+        [0.22, -0.08, 0],
+        [0.52, 0.12, 0],
+        [0.24, -0.1, 0],
+      ]),
+      rotTrack('Head', [0, 0.3, 0.6, 0.9, 1.2], [
+        [0.22, 0, 0],
+        [0.36, 0, 0],
+        [0.2, 0, 0],
+        [0.36, 0, 0],
+        [0.22, 0, 0],
+      ]),
+      rotTrack('LeftUpperLeg', [0, 1.2], [[-0.28, 0, 0.08], [-0.28, 0, 0.08]]),
+      rotTrack('RightUpperLeg', [0, 1.2], [[0.24, 0, -0.08], [0.24, 0, -0.08]]),
+      rotTrack('LeftUpperArm', [0, 0.3, 0.6, 0.9, 1.2], [
+        [-1.35, -0.18, 0.14],
+        [-0.42, -0.12, 0.08],
+        [-1.35, -0.18, 0.14],
+        [-0.42, -0.12, 0.08],
+        [-1.35, -0.18, 0.14],
+      ]),
+      rotTrack('RightUpperArm', [0, 0.3, 0.6, 0.9, 1.2], [
+        [-1.45, 0.22, -0.14],
+        [-0.48, 0.16, -0.08],
+        [-1.45, 0.22, -0.14],
+        [-0.48, 0.16, -0.08],
+        [-1.45, 0.22, -0.14],
+      ]),
+      rotTrack('RightForeArm', [0, 0.3, 0.6, 0.9, 1.2], [
+        [-0.65, 0, 0],
+        [-0.18, 0, 0],
+        [-0.65, 0, 0],
+        [-0.18, 0, 0],
+        [-0.65, 0, 0],
+      ]),
+    ]),
+    // Crouch down & carefully place seeds into soil hole
+    make('FarmPlant', 1.2, [
+      posTrack('Hips', [0, 0.4, 0.8, 1.2], [
+        [0, neutralHipsY - 0.18, 0],
+        [0, neutralHipsY - 0.32, 0.05],
+        [0, neutralHipsY - 0.28, 0.04],
+        [0, neutralHipsY - 0.18, 0],
+      ]),
+      rotTrack('Spine', [0, 0.4, 0.8, 1.2], [
+        [0.45, 0, 0],
+        [0.72, 0.08, 0],
+        [0.64, -0.08, 0],
+        [0.45, 0, 0],
+      ]),
+      rotTrack('LeftUpperLeg', [0, 0.4, 1.2], [[-0.75, 0, 0.14], [-1.08, 0, 0.18], [-0.75, 0, 0.14]]),
+      rotTrack('RightUpperLeg', [0, 0.4, 1.2], [[-0.72, 0, -0.14], [-1.02, 0, -0.18], [-0.72, 0, -0.14]]),
+      rotTrack('LeftLowerLeg', [0, 0.4, 1.2], [[0.82, 0, 0], [1.18, 0, 0], [0.82, 0, 0]]),
+      rotTrack('RightLowerLeg', [0, 0.4, 1.2], [[0.78, 0, 0], [1.12, 0, 0], [0.78, 0, 0]]),
+      rotTrack('RightUpperArm', [0, 0.3, 0.6, 0.9, 1.2], [
+        [-0.75, 0.05, -0.1],
+        [-1.32, 0.18, -0.05],
+        [-0.85, -0.08, -0.12],
+        [-1.35, 0.12, -0.06],
+        [-0.75, 0.05, -0.1],
+      ]),
+      rotTrack('LeftUpperArm', [0, 0.4, 1.2], [
+        [-0.45, 0, 0.18],
+        [-0.68, -0.12, 0.22],
+        [-0.45, 0, 0.18],
+      ]),
+      rotTrack('Head', [0, 0.6, 1.2], [[0.38, 0, 0], [0.48, 0, 0], [0.38, 0, 0]]),
+    ]),
+    // Standing tilted pour sweeping watering arc left-to-right
+    make('FarmWater', 1.2, [
+      posTrack('Hips', [0, 0.6, 1.2], [
+        [0, neutralHipsY - 0.02, 0],
+        [0, neutralHipsY - 0.06, 0.02],
+        [0, neutralHipsY - 0.02, 0],
+      ]),
+      rotTrack('Spine', [0, 0.3, 0.6, 0.9, 1.2], [
+        [0.18, -0.22, 0],
+        [0.24, 0, 0],
+        [0.26, 0.22, 0],
+        [0.24, 0, 0],
+        [0.18, -0.22, 0],
+      ]),
+      rotTrack('RightUpperArm', [0, 0.3, 0.6, 0.9, 1.2], [
+        [-0.95, -0.25, -0.12],
+        [-1.12, 0, -0.16],
+        [-0.95, 0.25, -0.12],
+        [-1.12, 0, -0.16],
+        [-0.95, -0.25, -0.12],
+      ]),
+      rotTrack('RightForeArm', [0, 0.6, 1.2], [[-0.45, 0, -0.18], [-0.58, 0, -0.32], [-0.45, 0, -0.18]]),
+      rotTrack('LeftUpperArm', [0, 0.6, 1.2], [[-0.25, 0, 0.24], [-0.36, 0, 0.28], [-0.25, 0, 0.24]]),
+      rotTrack('Head', [0, 0.3, 0.9, 1.2], [[0.22, -0.18, 0], [0.28, 0.16, 0], [0.25, -0.12, 0], [0.22, -0.18, 0]]),
+    ]),
+    // Bend down grab ripe crop, pull up strongly, raise arms celebrating
+    make('FarmHarvest', 1.2, [
+      posTrack('Hips', [0, 0.35, 0.72, 1.0, 1.2], [
+        [0, neutralHipsY, 0],
+        [0, neutralHipsY - 0.26, 0.04],
+        [0, neutralHipsY + 0.04, 0],
+        [0, neutralHipsY + 0.06, 0],
+        [0, neutralHipsY, 0],
+      ]),
+      rotTrack('Spine', [0, 0.35, 0.72, 1.2], [
+        [0.08, 0, 0],
+        [0.68, 0, 0],
+        [-0.08, 0, 0],
+        [0.08, 0, 0],
+      ]),
+      rotTrack('LeftUpperLeg', [0, 0.35, 0.72, 1.2], [
+        [0, 0, 0.06],
+        [-0.78, 0, 0.12],
+        [0, 0, 0.06],
+        [0, 0, 0.06],
+      ]),
+      rotTrack('RightUpperLeg', [0, 0.35, 0.72, 1.2], [
+        [0, 0, -0.06],
+        [-0.78, 0, -0.12],
+        [0, 0, -0.06],
+        [0, 0, -0.06],
+      ]),
+      rotTrack('LeftUpperArm', [0, 0.35, 0.72, 0.96, 1.2], [
+        [-0.2, 0, 0.15],
+        [-1.35, -0.18, 0.1],
+        [-0.7, 0, 0.2],
+        [-2.35, 0, 0.28],
+        [-0.2, 0, 0.15],
+      ]),
+      rotTrack('RightUpperArm', [0, 0.35, 0.72, 0.96, 1.2], [
+        [-0.2, 0, -0.15],
+        [-1.35, 0.18, -0.1],
+        [-0.7, 0, -0.2],
+        [-2.35, 0, -0.28],
+        [-0.2, 0, -0.15],
+      ]),
+      rotTrack('Head', [0, 0.35, 0.96, 1.2], [
+        [0, 0, 0],
+        [0.32, 0, 0],
+        [-0.18, 0, 0],
+        [0, 0, 0],
+      ]),
     ]),
   ];
 }
